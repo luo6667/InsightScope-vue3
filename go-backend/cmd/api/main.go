@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
+	sio "github.com/zishang520/socket.io/servers/socket/v3"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
@@ -44,7 +46,13 @@ func main() {
 	if err != nil {
 		log.Fatal("MySQL connection failed: ", err)
 	}
-	if !db.Migrator().HasTable("analysis_job_secrets") || !db.Migrator().HasTable("dataset_versions") {
+	if !db.Migrator().HasTable("analysis_job_secrets") || !db.Migrator().HasTable("dataset_versions") ||
+		!db.Migrator().HasTable("dataset_reports") ||
+		!db.Migrator().HasTable("import_batches") || !db.Migrator().HasTable("comment_origins") || !db.Migrator().HasTable("problem_cards") || !db.Migrator().HasColumn("problem_cards", "groupKey") ||
+		!db.Migrator().HasTable("problem_comment_links") || !db.Migrator().HasTable("problem_events") || !db.Migrator().HasTable("problem_reports") || !db.Migrator().HasTable("alert_evidence") ||
+		!db.Migrator().HasTable("users") || !db.Migrator().HasTable("user_sessions") || !db.Migrator().HasColumn("problem_cards", "effectiveAt") ||
+		!db.Migrator().HasTable("classification_labels") || !db.Migrator().HasTable("import_previews") || !db.Migrator().HasTable("import_jobs") ||
+		!db.Migrator().HasTable("dataset_permissions") || !db.Migrator().HasColumn("import_previews", "datasetId") || !db.Migrator().HasColumn("import_previews", "createdBy") {
 		log.Fatal("run go run ./cmd/migrate before starting the API")
 	}
 	redisClient := redis.NewClient(&redis.Options{Addr: env("REDIS_ADDR", "127.0.0.1:6379"), Password: os.Getenv("REDIS_PASSWORD")})
@@ -54,7 +62,7 @@ func main() {
 	if err := redisClient.Ping(ctx).Err(); err != nil {
 		log.Fatal("Redis connection failed: ", err)
 	}
-	credentials, err := analysis.NewCredentials(os.Getenv("ANALYSIS_ENCRYPTION_KEY"))
+	credentials, err := analysis.LoadCredentials(os.Getenv, filepath.Join(".local", "analysis.key"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -69,14 +77,17 @@ func main() {
 	for i := range origins {
 		origins[i] = strings.TrimSpace(origins[i])
 	}
-	socket := realtime.NewServer(db, os.Getenv("ACCESS_TOKEN"), origins)
+	socket := realtime.NewSessionServer(db, origins)
 	defer socket.Close(nil)
 	busContext, stopBus := context.WithCancel(context.Background())
 	defer stopBus()
 	go (realtime.Bus{Redis: redisClient, Socket: socket}).Run(busContext)
 	publisher := realtime.Publisher{Redis: redisClient}
-	server := api.Server{DB: db, AccessToken: os.Getenv("ACCESS_TOKEN"), RealtimeHandler: socket.ServeHandler(nil), CORSOrigins: origins,
-		Credentials: credentials, Queue: tasks.Client{Queue: queue}, FeedQueue: tasks.Client{Queue: queue}, Events: publisher, FeedRedis: redisClient, StatsRedis: redisClient, Alerts: &alerts.Engine{DB: db, Events: publisher}, RateLimitPerMin: rateLimit, RedisPing: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }}
+	server := api.Server{DB: db, AuthEnabled: true, RealtimeHandler: socket.ServeHandler(nil), DisconnectUser: func(id uint64) { socket.In(sio.Room("user:" + strconv.FormatUint(id, 10))).DisconnectSockets(true) }, CORSOrigins: origins,
+		Credentials: credentials, Queue: tasks.Client{Queue: queue}, FeedQueue: tasks.Client{Queue: queue}, ImportQueue: tasks.Client{Queue: queue}, Events: publisher, FeedRedis: redisClient, StatsRedis: redisClient, Alerts: &alerts.Engine{DB: db, Events: publisher}, RateLimitPerMin: rateLimit, RedisPing: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }}
 	server.Simulator = &api.Simulator{DB: db, Events: publisher, Alerts: server.Alerts, Redis: redisClient}
+	if err := api.RecoverImportJobs(context.Background(), db, tasks.Client{Queue: queue}, false); err != nil {
+		log.Fatal("import job recovery failed: ", err)
+	}
 	log.Fatal(server.Router().Run(":" + port))
 }

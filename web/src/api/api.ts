@@ -3,19 +3,27 @@
  *
  * 页面 / hooks 不直接碰 axios，只 import 这里具名导出的函数（如 listDatasets()）。
  * 好处：后端接口地址或参数变了只改这一处；返回类型从 api/types.ts 对齐。
- * 按业务分块：数据集 / 定时抓取 / 评论与统计 / 导出 / 场景 / 分析任务 / 模拟器 / 告警。
+ * 按业务分块：数据集 / 定时抓取 / 评论与统计 / 报告 / 场景 / 分析任务 / 模拟器 / 告警。
  */
 import { downloadUrl } from '../lib/download'
-import { apiUrl } from '../lib/env'
-import { del, get, patch, post } from './client'
+import { del, get, http, patch, post } from './client'
 import type {
   Alert,
+  AlertContext,
   AlertRule,
   AnalysisJob,
   CommentRow,
   DatasetInfo,
+  DatasetReport,
   DatasetStats,
+  ImportBatch,
   ImportComment,
+  ProblemCard,
+  ProblemComment,
+  ProblemEvent,
+  ProblemPriority,
+  ProblemReport,
+  ProblemStatus,
   ScenarioInfo,
   Sentiment,
 } from './types'
@@ -27,6 +35,22 @@ export const createScenarioDataset = (scenarioId: string, name?: string) =>
   post<{ id: string; count: number }>('/datasets', { scenarioId, name })
 export const importComments = (comments: ImportComment[], name?: string, platform?: string) =>
   post<{ id: string; count: number }>('/datasets', { comments, name, platform })
+export const createImportProject = (name: string, fileName: string, comments: ImportComment[]) =>
+  post<{ datasetId: string; batch: ImportBatch; organizeError: string }>(
+    '/datasets/import-batches',
+    {
+      name,
+      fileName,
+      comments,
+    },
+  )
+export const appendImportBatch = (datasetId: string, fileName: string, comments: ImportComment[]) =>
+  post<{ datasetId: string; batch: ImportBatch; organizeError: string }>(
+    `/datasets/${datasetId}/import-batches`,
+    { fileName, comments },
+  )
+export const listImportBatches = (datasetId: string) =>
+  get<{ batches: ImportBatch[] }>(`/datasets/${datasetId}/import-batches`).then((r) => r.batches)
 export const deleteDataset = (id: string) => del<{ ok: boolean }>(`/datasets/${id}`)
 
 // URL 定时抓取
@@ -48,8 +72,70 @@ export interface CommentsPage {
 }
 export const listComments = (datasetId: string, params?: Record<string, unknown>) =>
   get<CommentsPage>(`/datasets/${datasetId}/comments`, params)
+export const getComment = (datasetId: string, commentId: string) =>
+  get<{ comment: CommentRow }>(`/datasets/${datasetId}/comments/${commentId}`).then(
+    (r) => r.comment,
+  )
+export const listProblems = (datasetId: string) =>
+  get<{ problems: ProblemCard[] }>(`/datasets/${datasetId}/problems`).then((r) => r.problems)
+export const organizeProblems = (datasetId: string) =>
+  post<{ created: number; linked: number }>(`/datasets/${datasetId}/problems/organize`)
+export const createProblem = (datasetId: string, title: string) =>
+  post<{ problem: ProblemCard }>(`/datasets/${datasetId}/problems`, { title }).then(
+    (r) => r.problem,
+  )
+export const getProblem = (datasetId: string, id: string, page = 1) =>
+  get<{ problem: ProblemCard; comments: ProblemComment[]; events: ProblemEvent[]; page: number }>(
+    `/datasets/${datasetId}/problems/${id}`,
+    { page },
+  )
+export const updateProblem = (
+  datasetId: string,
+  id: string,
+  body: {
+    title: string
+    status: ProblemStatus
+    priority: ProblemPriority
+    note: string
+    assigneeId?: string | null
+    dueAt?: string | null
+    effectiveAt?: string
+  },
+) =>
+  patch<{ problem: ProblemCard }>(`/datasets/${datasetId}/problems/${id}`, body).then(
+    (r) => r.problem,
+  )
+export const assignProblemComment = (datasetId: string, id: string, commentId: string) =>
+  post<{ ok: boolean }>(`/datasets/${datasetId}/problems/${id}/comments`, { commentId })
+export const unassignProblemComment = (datasetId: string, id: string, commentId: string) =>
+  del<{ ok: boolean }>(`/datasets/${datasetId}/problems/${id}/comments/${commentId}`)
+export const listUnassignedComments = (datasetId: string, page = 1) =>
+  get<{ comments: ProblemComment[]; total: number; page: number }>(
+    `/datasets/${datasetId}/problems/unassigned`,
+    { page },
+  )
+export const listProblemReports = (datasetId: string) =>
+  get<{ reports: ProblemReport[] }>(`/datasets/${datasetId}/problem-reports`).then((r) => r.reports)
+export const createProblemReport = (datasetId: string) =>
+  post<{ report: ProblemReport }>(`/datasets/${datasetId}/problem-reports`, {}).then(
+    (r) => r.report,
+  )
 export const getStats = (datasetId: string, params?: Record<string, unknown>) =>
   get<DatasetStats>(`/datasets/${datasetId}/stats`, params)
+export const listDatasetReports = (datasetId: string) =>
+  get<{ reports: DatasetReport[] }>(`/datasets/${datasetId}/reports`).then((r) => r.reports)
+export const saveDatasetReport = (
+  datasetId: string,
+  body: {
+    sourceKey: string
+    datasetName: string
+    content: string
+    metrics?: DatasetStats | null
+    createdAt?: string
+  },
+) => post<{ report: DatasetReport }>(`/datasets/${datasetId}/reports`, body).then((r) => r.report)
+export const deleteDatasetReport = (datasetId: string, reportId: string) =>
+  del<{ ok: boolean }>(`/datasets/${datasetId}/reports/${reportId}`)
 
 // 手动修正评论
 export const updateComment = (
@@ -64,11 +150,17 @@ export const updateComment = (
  * 注意 `<a download>` 不会带 Authorization 头 —— 后端启用 ACCESS_TOKEN 时这里会被 401 拒绝
  * （属已知待办「导出鉴权」，未包含在本次内部重构范围内）。
  */
-export function exportComments(datasetId: string, format: 'csv' | 'json'): void {
-  downloadUrl(
-    apiUrl(`/datasets/${datasetId}/export?format=${format}`),
-    `comments-${datasetId}.${format}`,
-  )
+export async function exportComments(datasetId: string, format: 'csv' | 'json'): Promise<void> {
+  const response = await http.get<Blob>(`/datasets/${datasetId}/export`, {
+    params: { format },
+    responseType: 'blob',
+  })
+  const url = URL.createObjectURL(response.data)
+  try {
+    downloadUrl(url, `comments-${datasetId}.${format}`)
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 }
 
 // 场景
@@ -120,4 +212,5 @@ export const updateRule = (id: string, body: Partial<AlertRule>) =>
 export const deleteRule = (id: string) => del<{ ok: boolean }>(`/alerts/rules/${id}`)
 export const listAlerts = (datasetId?: string) =>
   get<{ alerts: Alert[] }>('/alerts', { datasetId }).then((r) => r.alerts)
+export const getAlertContext = (id: string) => get<AlertContext>(`/alerts/${id}/context`)
 export const ackAlert = (id: string) => patch<{ ok: boolean }>(`/alerts/${id}/ack`)

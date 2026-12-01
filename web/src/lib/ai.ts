@@ -9,7 +9,7 @@
  */
 import type { AiConfig } from '@/stores/settings'
 
-import { getAccessToken } from './auth'
+import { getCSRFToken } from './auth'
 import { apiUrl } from './env'
 
 export interface ChatMessage {
@@ -26,6 +26,7 @@ export interface ChatMessage {
  */
 export async function streamChat(
   cfg: AiConfig,
+  datasetId: string,
   messages: ChatMessage[],
   onDelta: (text: string) => void,
   signal?: AbortSignal,
@@ -44,15 +45,16 @@ export async function streamChat(
     throw new Error('Base URL 包含非 ASCII 字符，请检查')
   }
 
-  const token = getAccessToken()
+  const csrfToken = getCSRFToken()
   const res = await fetch(apiUrl('/ai'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       // proxy(访问控制)启用时 /api/* 需要 Bearer token,与 axios 拦截器行为一致
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
     },
     body: JSON.stringify({
+      datasetId,
       baseUrl: base,
       apiKey: key,
       model: cfg.model.trim(),
@@ -60,7 +62,9 @@ export async function streamChat(
       temperature: cfg.temperature,
     }),
     signal,
+    credentials: 'include',
   })
+  if (res.status === 403) window.dispatchEvent(new Event('insight:permissions-changed'))
   if (!res.ok || !res.body) {
     const text = await res.text().catch(() => '')
     // 优先提取 AI / route handler 返回的错误信息

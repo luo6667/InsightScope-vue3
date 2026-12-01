@@ -7,7 +7,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
 	"strconv"
+	"strings"
 )
 
 type AIConfig struct {
@@ -19,9 +21,27 @@ type AIConfig struct {
 
 type Credentials struct{ AEAD cipher.AEAD }
 
+// LoadCredentials uses the explicit environment key first. Local development may
+// reuse the key created by start.cmd, so go run works from the backend directory.
+func LoadCredentials(getenv func(string) string, localKeyFile string) (Credentials, error) {
+	encoded := strings.TrimSpace(getenv("ANALYSIS_ENCRYPTION_KEY"))
+	if getenv("GO_ENV") != "production" && getenv("NODE_ENV") != "production" {
+		if contents, err := os.ReadFile(localKeyFile); err == nil {
+			saved := strings.TrimSpace(string(contents))
+			if saved != "" && encoded != "" && saved != encoded {
+				return Credentials{}, errors.New("ANALYSIS_ENCRYPTION_KEY 与 .local/analysis.key 不一致；请继续使用原密钥")
+			}
+			if encoded == "" {
+				encoded = saved
+			}
+		}
+	}
+	return NewCredentials(encoded)
+}
+
 func NewCredentials(encodedKey string) (Credentials, error) {
 	if encodedKey == "" {
-		return Credentials{}, errors.New("未设置 ANALYSIS_ENCRYPTION_KEY；请在启动 API 和 Worker 的终端设置相同的密钥")
+		return Credentials{}, errors.New("未设置 ANALYSIS_ENCRYPTION_KEY；可在 go-backend 运行 start.cmd 生成并复用 .local/analysis.key，或为 API 和 Worker 设置相同的环境变量")
 	}
 	key, err := base64.StdEncoding.DecodeString(encodedKey)
 	if err != nil || len(key) != 32 {

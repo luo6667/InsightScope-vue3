@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
 
+import { getCurrentUser } from '@/lib/auth'
+
 /**
  * 📘 stores/settings.ts —— 取代旧 store/settings.ts（zustand + persist）
  *
@@ -26,10 +28,23 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
 export const useSettingsStore = defineStore('settings', {
   state: (): AiConfig => ({ ...DEFAULT_AI_CONFIG }),
   actions: {
+    switchAccount(id: string | null) {
+      const key = id ? `insight-ai-settings:${id}` : ''
+      let saved: Partial<AiConfig> = {}
+      if (key) {
+        try {
+          saved = JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<AiConfig>
+        } catch {
+          /* invalid saved configuration */
+        }
+      }
+      this.$patch({ ...DEFAULT_AI_CONFIG, ...saved })
+    },
     /** 局部更新（对应旧的 zustand update(partial)） */
     update(partial: Partial<AiConfig>) {
       Object.assign(this, partial)
+      const id = getCurrentUser()?.id
+      if (id) localStorage.setItem(`insight-ai-settings:${id}`, JSON.stringify(this.$state))
     },
   },
-  persist: { key: 'insight-ai-settings' },
 })

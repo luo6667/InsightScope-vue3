@@ -21,14 +21,17 @@ import (
 
 type Server struct {
 	DB              *gorm.DB
+	AuthEnabled     bool
 	AccessToken     string
 	HTTPClient      *http.Client
 	RealtimeHandler http.Handler
+	DisconnectUser  func(uint64)
 	RedisPing       func(context.Context) error
 	CORSOrigins     []string
 	Credentials     analysis.Credentials
 	Queue           tasks.Enqueuer
 	FeedQueue       tasks.FeedEnqueuer
+	ImportQueue     tasks.ImportEnqueuer
 	Events          analysis.EventPublisher
 	FeedRedis       *redis.Client
 	StatsRedis      *redis.Client
@@ -52,6 +55,7 @@ type datasetListRow struct {
 	CommentCount    int64      `json:"commentCount"`
 	AnalyzedCount   int64      `json:"analyzedCount"`
 	CreatedAt       time.Time  `json:"createdAt"`
+	Permissions     []string   `json:"permissions"`
 }
 
 func (s Server) Router() *gin.Engine {
@@ -72,19 +76,60 @@ func (s Server) Router() *gin.Engine {
 		c.JSON(http.StatusOK, gin.H{"ok": true, "db": "up"})
 	})
 	r.GET("/readyz", s.readiness)
-	r.GET("/api/auth/status", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"authRequired": s.AccessToken != ""})
-	})
-	api := r.Group("/api", s.requireToken)
+	r.GET("/api/auth/status", s.sessionStatus)
+	if s.AuthEnabled {
+		r.POST("/api/auth/login", s.login)
+	}
+	api := r.Group("/api", s.requireSession)
+	if s.AuthEnabled {
+		api.GET("/auth/me", s.me)
+		api.POST("/auth/logout", s.logout)
+		api.GET("/users", s.listUsers)
+		admins := api.Group("/users", s.requireAdmin)
+		admins.POST("", s.createUser)
+		admins.PATCH("/:userId", s.changeUser)
+		admins.GET("/:userId/dataset-permissions", s.memberGrants)
+		admins.PUT("/:userId/dataset-permissions", s.memberGrants)
+	}
+	api.Use(s.authorizeDatasetRoute)
 	api.GET("/datasets", s.listDatasets)
 	api.GET("/scenarios", listScenarios)
 	api.POST("/datasets", s.createDataset)
+	api.POST("/datasets/import-batches", s.createImportProject)
+	api.POST("/import-previews", s.createImportPreview)
+	api.POST("/import-jobs", s.createImportJob)
+	api.GET("/import-jobs/:jobId", s.getImportJob)
+	api.POST("/import-jobs/:jobId/cancel", s.cancelImportJob)
+	api.POST("/import-jobs/:jobId/retry", s.retryImportJob)
 	api.GET("/datasets/:id", s.getDataset)
+	api.POST("/datasets/:id/import-batches", s.appendImportBatch)
+	api.GET("/datasets/:id/import-batches", s.listImportBatches)
+	api.GET("/datasets/:id/import-jobs", s.listImportJobs)
+	api.GET("/datasets/:id/problems", s.listProblems)
+	api.POST("/datasets/:id/problems", s.createProblem)
+	api.POST("/datasets/:id/problems/organize", s.organizeProblems)
+	api.GET("/datasets/:id/problems/unassigned", s.listUnassignedComments)
+	api.POST("/datasets/:id/classification-labels/sample", s.sampleClassification)
+	api.GET("/datasets/:id/classification-labels", s.listClassificationLabels)
+	api.PATCH("/datasets/:id/classification-labels/:labelId", s.reviewClassificationLabel)
+	api.GET("/datasets/:id/classification-quality", s.classificationQuality)
+	api.GET("/datasets/:id/problems/:problemId", s.getProblem)
+	api.GET("/datasets/:id/problems/:problemId/trend", s.problemTrend)
+	api.PATCH("/datasets/:id/problems/:problemId", s.updateProblem)
+	api.POST("/datasets/:id/problems/:problemId/recurrence/dismiss", s.dismissRecurrence)
+	api.POST("/datasets/:id/problems/:problemId/comments", s.assignProblemComment)
+	api.DELETE("/datasets/:id/problems/:problemId/comments/:commentId", s.unassignProblemComment)
+	api.GET("/datasets/:id/problem-reports", s.listProblemReports)
+	api.POST("/datasets/:id/problem-reports", s.createProblemReport)
 	api.DELETE("/datasets/:id", s.deleteDataset)
 	api.GET("/datasets/:id/comments", s.listComments)
+	api.GET("/datasets/:id/comments/:cid", s.getComment)
 	api.PATCH("/datasets/:id/comments/:cid", s.updateComment)
 	api.GET("/datasets/:id/export", s.exportComments)
 	api.GET("/datasets/:id/stats", s.getStats)
+	api.GET("/datasets/:id/reports", s.listDatasetReports)
+	api.POST("/datasets/:id/reports", s.createDatasetReport)
+	api.DELETE("/datasets/:id/reports/:reportId", s.deleteDatasetReport)
 	api.GET("/datasets/:id/analysis", s.getAnalysisJob)
 	api.POST("/datasets/:id/analysis", s.createAnalysisJob)
 	api.POST("/datasets/:id/analysis/pause", s.pauseAnalysis)
@@ -102,11 +147,12 @@ func (s Server) Router() *gin.Engine {
 	api.PATCH("/alerts/rules/:id", s.updateRule)
 	api.DELETE("/alerts/rules/:id", s.deleteRule)
 	api.GET("/alerts", s.listAlerts)
+	api.GET("/alerts/:id/context", s.getAlertContext)
 	api.PATCH("/alerts/:id/ack", s.ackAlert)
 	api.POST("/ai", s.streamAI)
 	r.NoRoute(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api") {
-			s.requireToken(c)
+			s.requireSession(c)
 			if c.IsAborted() {
 				return
 			}
@@ -141,12 +187,32 @@ func (s Server) counts(ctx context.Context, id uint64) (int64, int64, error) {
 
 func (s Server) listDatasets(c *gin.Context) {
 	var datasets []data.Dataset
-	if err := s.DB.WithContext(c.Request.Context()).Order("createdAt DESC").Find(&datasets).Error; err != nil {
+	query := s.DB.WithContext(c.Request.Context()).Where("type <> ?", "github")
+	if s.AuthEnabled {
+		if user, ok := currentUser(c); ok && user.Role != "admin" {
+			query = query.Where("id IN (SELECT CAST(datasetId AS UNSIGNED) FROM dataset_permissions WHERE userId = ? AND permission = ?)", user.ID, permView)
+		}
+	}
+	if err := query.Order("createdAt DESC").Find(&datasets).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器内部错误"})
 		return
 	}
 	rows := make([]datasetListRow, 0, len(datasets))
 	for _, d := range datasets {
+		permissions := allPermissions
+		if s.AuthEnabled {
+			if user, ok := currentUser(c); ok && user.Role != "admin" {
+				permissions = []string{}
+				var grants []data.DatasetPermission
+				if err := s.DB.WithContext(c).Where("userId = ? AND datasetId = ?", user.ID, strconv.FormatUint(d.ID, 10)).Find(&grants).Error; err != nil {
+					c.JSON(500, gin.H{"error": "读取权限失败"})
+					return
+				}
+				for _, grant := range grants {
+					permissions = append(permissions, grant.Permission)
+				}
+			}
+		}
 		total, analyzed, err := s.counts(c.Request.Context(), d.ID)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器内部错误"})
@@ -156,7 +222,7 @@ func (s Server) listDatasets(c *gin.Context) {
 			ID: strconv.FormatUint(d.ID, 10), Name: d.Name, Platform: d.Platform, Type: d.Type,
 			ScenarioID: d.ScenarioID, FeedURL: d.FeedURL, FeedIntervalMin: d.FeedIntervalMin,
 			FeedRunning: d.FeedRunning, FeedLastAt: d.FeedLastAt, FeedLastCount: d.FeedLastCount,
-			FeedLastError: d.FeedLastError, CommentCount: total, AnalyzedCount: analyzed, CreatedAt: d.CreatedAt,
+			FeedLastError: d.FeedLastError, CommentCount: total, AnalyzedCount: analyzed, CreatedAt: d.CreatedAt, Permissions: permissions,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"datasets": rows})

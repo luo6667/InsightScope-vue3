@@ -9,9 +9,10 @@
  */
 import { readStorage, writeStorage } from '@/lib/storage'
 
-const LEGACY_KEYS = ['insight-workspace', 'insight-ai-settings']
+const LEGACY_KEYS = ['insight-workspace']
 
 export function migrateLegacyStorage(): void {
+  localStorage.removeItem('insight-ai-settings')
   for (const key of LEGACY_KEYS) {
     const raw = readStorage(key)
     if (!raw) continue

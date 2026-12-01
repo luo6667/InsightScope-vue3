@@ -4,7 +4,7 @@
  * 之前 baseURL 在 api/client.ts、lib/ai.ts、api/api.ts 各写一份，改一处漏一处；
  * 现在统一从这里取。`.env` / `.env.example` 见仓库根目录说明：
  * - VITE_API_BASE：REST 基础路径，默认同源 `/api`（生产 nginx 把 /api 反代到后端）；
- * - VITE_SOCKET_URL：socket.io 地址（见 lib/socket.ts，开发默认直连 5176）。
+ * - VITE_SOCKET_URL：可选的独立 socket.io 地址；默认同源 /socket.io。
  */
 export const API_BASE: string = import.meta.env.VITE_API_BASE ?? '/api'
 

@@ -30,6 +30,21 @@ type Engine struct {
 type trigger struct {
 	kind, severity, message string
 	value                   float64
+	evidence                []uint64
+}
+
+func commentIDs(rows []data.Comment, negativeOnly bool, limit int) []uint64 {
+	ids := make([]uint64, 0, limit)
+	for _, row := range rows {
+		if row.ID == 0 || negativeOnly && row.Sentiment != "neg" {
+			continue
+		}
+		ids = append(ids, row.ID)
+		if len(ids) == limit {
+			break
+		}
+	}
+	return ids
 }
 
 func (e Engine) Check(ctx context.Context, datasetID string, cutoff *time.Time) error {
@@ -70,7 +85,7 @@ func (e Engine) Check(ctx context.Context, datasetID string, cutoff *time.Time) 
 		var all []data.Comment
 		if err := query().Select("sentiment").Order("timestamp ASC").Find(&all).Error; err == nil {
 			if msg := anomalyMessage(all); msg != "" {
-				triggers = append(triggers, trigger{"negativity", "critical", msg, math.Round(negRate * 100)})
+				triggers = append(triggers, trigger{"negativity", "critical", msg, math.Round(negRate * 100), commentIDs(recent, true, 5)})
 			}
 		} else {
 			log.Printf("[alerts] anomaly scan for %s: %v", datasetID, err)
@@ -80,7 +95,7 @@ func (e Engine) Check(ctx context.Context, datasetID string, cutoff *time.Time) 
 		switch rule.Type {
 		case "negativity":
 			if len(recent) >= 5 && negRate >= rule.Threshold/100 {
-				triggers = append(triggers, trigger{"negativity", "warning", fmt.Sprintf("负面率超过阈值 %s%%：当前 %.0f%%", formatNumber(rule.Threshold), math.Round(negRate*100)), math.Round(negRate * 100)})
+				triggers = append(triggers, trigger{"negativity", "warning", fmt.Sprintf("负面率超过阈值 %s%%：当前 %.0f%%", formatNumber(rule.Threshold), math.Round(negRate*100)), math.Round(negRate * 100), commentIDs(recent, true, 5)})
 			}
 		case "keyword":
 			if rule.Keyword == "" {
@@ -94,7 +109,7 @@ func (e Engine) Check(ctx context.Context, datasetID string, cutoff *time.Time) 
 			}
 			err := hitQuery.Order("timestamp DESC").First(&hit).Error
 			if err == nil {
-				triggers = append(triggers, trigger{"keyword", "info", fmt.Sprintf("检测到敏感关键词「%s」：%s…", rule.Keyword, truncate(hit.Content, 40)), 1})
+				triggers = append(triggers, trigger{"keyword", "info", fmt.Sprintf("检测到敏感关键词「%s」：%s…", rule.Keyword, truncate(hit.Content, 40)), 1, []uint64{hit.ID}})
 			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return err
 			}
@@ -108,7 +123,11 @@ func (e Engine) Check(ctx context.Context, datasetID string, cutoff *time.Time) 
 				return err
 			}
 			if float64(count) >= rule.Threshold {
-				triggers = append(triggers, trigger{"volume", "warning", fmt.Sprintf("最近 %d 分钟新增评论 %d 条（阈值 %s）", minutes, count, formatNumber(rule.Threshold)), float64(count)})
+				var evidenceRows []data.Comment
+				if err := e.DB.WithContext(ctx).Where("datasetId = ? AND timestamp >= ? AND timestamp <= ?", datasetID, anchor.Add(-time.Duration(minutes)*time.Minute), anchor).Order("timestamp DESC").Limit(5).Find(&evidenceRows).Error; err != nil {
+					return err
+				}
+				triggers = append(triggers, trigger{"volume", "warning", fmt.Sprintf("最近 %d 分钟新增评论 %d 条（阈值 %s）", minutes, count, formatNumber(rule.Threshold)), float64(count), commentIDs(evidenceRows, false, 5)})
 			}
 		}
 	}
@@ -127,7 +146,17 @@ func (e Engine) Check(ctx context.Context, datasetID string, cutoff *time.Time) 
 			continue
 		}
 		alert := data.Alert{DatasetID: datasetID, Type: item.kind, Severity: item.severity, Message: item.message, Value: item.value, TriggeredAt: time.Now().UTC(), Acknowledged: false}
-		if err := e.DB.WithContext(ctx).Create(&alert).Error; err != nil {
+		if err := e.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := tx.Create(&alert).Error; err != nil {
+				return err
+			}
+			for _, commentID := range item.evidence {
+				if err := tx.Create(&data.AlertEvidence{AlertID: alert.ID, CommentID: commentID}).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
 		if e.Events != nil {

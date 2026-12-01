@@ -38,6 +38,7 @@ const { datasetId, setDatasetId } = useCurrentDataset()
 const invalidate = useInvalidateDataset()
 
 const { data: datasets } = useDatasets()
+const canManageAlerts = computed(() => datasets.value?.find((row) => row.id === datasetId.value)?.permissions?.includes('manage_alerts') ?? false)
 const { data: rules } = useAlertRules(datasetId)
 const { data: alerts } = useAlerts(datasetId)
 
@@ -154,7 +155,7 @@ const submit = () => {
           </template>
         </CardHeader>
         <div class="space-y-2 p-4">
-          <div class="rounded-lg border border-ink-800 bg-ink-950 p-3.5">
+          <div v-if="canManageAlerts" class="rounded-lg border border-ink-800 bg-ink-950 p-3.5">
             <div class="flex gap-2">
               <!-- shrink-0 必加：阈值输入框是 w-full（basis 很大），flex 会把宽度亏空
                    按 basis 比例分摊，实测把 w-32/w-24 压成 62px / 47px、下拉文字被裁 -->
@@ -225,6 +226,7 @@ const submit = () => {
               </template>
             </span>
             <button
+v-if="canManageAlerts"
               class="rounded-md px-2 py-1 text-xs transition-colors"
               :class="
                 r.enabled
@@ -236,6 +238,7 @@ const submit = () => {
               {{ r.enabled ? '启用中' : '已停用' }}
             </button>
             <button
+v-if="canManageAlerts"
               class="text-ink-400 transition-colors hover:text-red-600 dark:hover:text-red-400"
               @click="del.mutate(r.id)"
             >
@@ -289,7 +292,7 @@ const submit = () => {
                     {{ a.message }}
                   </span>
                   <Button
-                    v-if="!a.acknowledged"
+                    v-if="canManageAlerts && !a.acknowledged"
                     size="sm"
                     variant="outline"
                     @click="ack.mutate(a.id)"
@@ -301,6 +304,14 @@ const submit = () => {
                 <div class="mt-1 text-xs text-ink-400">
                   {{ typeLabel[a.type] }} · {{ formatTime(a.triggeredAt) }}
                   <template v-if="a.acknowledged"> · 已确认</template>
+                </div>
+                <div class="mt-2 text-xs text-ink-300">
+                  触发依据：{{ a.message }}（指标值 {{ a.value }}）。
+                  <RouterLink
+                    :to="{ path: '/problems', query: { dataset: datasetId, alert: a.id } }"
+                    class="ml-1 text-accent-400 underline"
+                    >查看关联评论和问题</RouterLink
+                  >
                 </div>
               </div>
             </div>

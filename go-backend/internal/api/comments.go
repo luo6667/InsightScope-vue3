@@ -32,6 +32,25 @@ func escapeLike(value string) string {
 	return strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(value)
 }
 
+func commentSourceURLs(db *gorm.DB, comments []data.Comment) (map[uint64]string, error) {
+	links := make(map[uint64]string, len(comments))
+	if len(comments) == 0 {
+		return links, nil
+	}
+	ids := make([]uint64, 0, len(comments))
+	for _, comment := range comments {
+		ids = append(ids, comment.ID)
+	}
+	var origins []data.CommentOrigin
+	if err := db.Where("commentId IN ?", ids).Find(&origins).Error; err != nil {
+		return nil, err
+	}
+	for _, origin := range origins {
+		links[origin.CommentID] = origin.SourceURL
+	}
+	return links, nil
+}
+
 func (s Server) listComments(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil || len(c.Param("id")) > 64 {
@@ -70,6 +89,11 @@ func (s Server) listComments(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器内部错误"})
 		return
 	}
+	links, err := commentSourceURLs(s.DB.WithContext(c), comments)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "服务器内部错误"})
+		return
+	}
 	rows := make([]gin.H, 0, len(comments))
 	for _, row := range comments {
 		topics, keywords := row.Topics, row.Keywords
@@ -80,9 +104,33 @@ func (s Server) listComments(c *gin.Context) {
 			keywords = []string{}
 		}
 		rows = append(rows, gin.H{"id": strconv.FormatUint(row.ID, 10), "content": row.Content,
-			"author": row.Author, "platform": row.Platform, "timestamp": row.Timestamp,
+			"author": row.Author, "platform": row.Platform, "timestamp": row.Timestamp, "sourceUrl": links[row.ID],
 			"sentiment": row.Sentiment, "sentimentScore": row.SentimentScore,
 			"topics": topics, "keywords": keywords, "analyzed": row.Analyzed})
 	}
 	c.JSON(http.StatusOK, gin.H{"total": total, "page": page, "limit": limit, "comments": rows})
+}
+
+func (s Server) getComment(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		c.JSON(400, gin.H{"error": "数据集 ID 不合法"})
+		return
+	}
+	commentID, err := strconv.ParseUint(c.Param("cid"), 10, 64)
+	if err != nil || commentID == 0 {
+		c.JSON(400, gin.H{"error": "评论 ID 不合法"})
+		return
+	}
+	var row data.Comment
+	if err := s.DB.WithContext(c).Where("id = ? AND datasetId = ?", commentID, strconv.FormatUint(id, 10)).First(&row).Error; err != nil {
+		c.JSON(404, gin.H{"error": "评论不存在"})
+		return
+	}
+	links, err := commentSourceURLs(s.DB.WithContext(c), []data.Comment{row})
+	if err != nil {
+		c.JSON(500, gin.H{"error": "服务器内部错误"})
+		return
+	}
+	c.JSON(200, gin.H{"comment": gin.H{"id": strconv.FormatUint(row.ID, 10), "content": row.Content, "author": row.Author, "platform": row.Platform, "timestamp": row.Timestamp, "sourceUrl": links[row.ID], "sentiment": row.Sentiment, "sentimentScore": row.SentimentScore, "topics": row.Topics, "keywords": row.Keywords, "analyzed": row.Analyzed}})
 }

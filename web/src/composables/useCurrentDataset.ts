@@ -2,6 +2,7 @@ import type { ComputedRef } from 'vue'
 import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { useDatasets } from '@/composables/useData'
 import { useWorkspaceStore } from '@/stores/workspace'
 
 /**
@@ -23,6 +24,7 @@ export function useCurrentDataset(): {
   const route = useRoute()
   const router = useRouter()
   const store = useWorkspaceStore()
+  const { data: allowedDatasets } = useDatasets()
 
   const urlDs = computed(() => {
     const raw = route.query.dataset
@@ -51,6 +53,15 @@ export function useCurrentDataset(): {
     else delete next.dataset
     void router.replace({ query: next })
   }
+
+  watch(
+    allowedDatasets,
+    (rows) => {
+      if (rows && datasetId.value && !rows.some((row) => row.id === datasetId.value))
+        setDatasetId('')
+    },
+    { immediate: true },
+  )
 
   return { datasetId, setDatasetId }
 }

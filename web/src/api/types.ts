@@ -6,9 +6,10 @@ export type { Sentiment }
 
 export interface DatasetInfo {
   id: string
+  permissions: DatasetPermission[]
   name: string
   platform: string
-  type: 'builtin' | 'imported' | 'feed'
+  type: 'builtin' | 'imported' | 'feed' | 'github' | 'synthetic'
   scenarioId: string
   feedUrl: string
   feedIntervalMin: number
@@ -21,11 +22,14 @@ export interface DatasetInfo {
   createdAt: string
 }
 
+export type DatasetPermission = 'view' | 'edit_comments' | 'manage_problems' | 'append_import' | 'run_analysis' | 'manage_alerts' | 'generate_reports'
+
 export interface CommentRow {
   id: string
   content: string
   author: string
   platform: string
+  sourceUrl?: string
   timestamp: string
   sentiment: Sentiment
   sentimentScore: number
@@ -61,6 +65,80 @@ export interface ImportComment {
   platform?: string
   sentiment?: Sentiment
   analyzed?: boolean
+  sourceId?: string
+  sourceUrl?: string
+  timestamp?: string
+}
+
+export interface ImportBatch {
+  id: string
+  datasetId: string
+  fileName: string
+  totalCount: number
+  addedCount: number
+  skippedCount: number
+  failedCount: number
+  errors: string[]
+  createdAt: string
+}
+
+export type ProblemStatus = 'pending' | 'in_progress' | 'resolved' | 'ignored'
+export type ProblemPriority = 'low' | 'medium' | 'high'
+export interface ProblemCard {
+  id: string
+  datasetId: string
+  title: string
+  status: ProblemStatus
+  priority: ProblemPriority
+  note: string
+  commentCount: number
+  recentCount: number
+  createdAt: string
+  updatedAt: string
+  assigneeId: number | null
+  dueAt: string | null
+  overdue: boolean
+  resolvedAt: string | null
+  effectiveAt: string | null
+  recurrenceAt: string | null
+  recurrenceCommentId: number | null
+}
+export interface ProblemComment {
+  id: string
+  content: string
+  author: string
+  platform?: string
+  sourceUrl?: string
+  sentiment: Sentiment
+  timestamp: string
+}
+export interface ProblemEvent {
+  id: number
+  kind: string
+  detail: string
+  createdAt: string
+  actorId: number | null
+}
+export interface ProblemReport {
+  id: string
+  datasetId: string
+  content: string
+  metrics: Record<string, number>
+  references: { problemId: string; commentId: string; content: string; sourceUrl: string }[]
+  createdAt: string
+}
+export interface AlertContext {
+  alertId: string
+  datasetId: string
+  message: string
+  sampled: boolean
+  comments: {
+    id: string
+    content: string
+    timestamp: string
+    sentiment: Sentiment
+    problemId: string
+  }[]
 }
 
 export interface AnalysisJob {
@@ -94,4 +172,13 @@ export interface Alert {
   value: number
   triggeredAt: string
   acknowledged: boolean
+}
+
+export interface DatasetReport {
+  id: string
+  datasetId: string
+  datasetName: string
+  content: string
+  metrics: DatasetStats | null
+  createdAt: string
 }

@@ -96,6 +96,9 @@ func (s Server) createRule(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "参数校验失败"})
 		return
 	}
+	if s.permissionDenied(c, input.DatasetID, permAlerts) {
+		return
+	}
 	window, ok := validateRule(c, input, true)
 	if !ok {
 		return

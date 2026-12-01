@@ -21,6 +21,62 @@ func TestApplyRecordsVersionAfterSchemaChange(t *testing.T) {
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs("002_dataset_versions.sql").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectExec("CREATE TABLE IF NOT EXISTS dataset_versions").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("INSERT INTO schema_migrations").WithArgs("002_dataset_versions.sql").WillReturnResult(sqlmock.NewResult(0, 1))
+	for _, item := range []struct{ version, table string }{
+		{"003_github_repositories.sql", "github_repositories"},
+		{"004_github_issues.sql", "github_issues"},
+		{"005_github_issue_comments.sql", "github_issue_comments"},
+		{"006_triage_events.sql", "triage_events"},
+		{"007_feedback_reports.sql", "feedback_reports"},
+		{"008_dataset_reports.sql", "dataset_reports"},
+		{"009_import_batches.sql", "import_batches"},
+		{"010_comment_origins.sql", "comment_origins"},
+		{"011_problem_cards.sql", "problem_cards"},
+		{"012_problem_comment_links.sql", "problem_comment_links"},
+		{"013_problem_events.sql", "problem_events"},
+		{"014_problem_reports.sql", "problem_reports"},
+		{"015_alert_evidence.sql", "alert_evidence"},
+	} {
+		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs(item.version).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectExec("CREATE TABLE IF NOT EXISTS " + item.table).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec("INSERT INTO schema_migrations").WithArgs(item.version).WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs("016_backfill_import_origins.sql").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectExec("INSERT IGNORE INTO comment_origins").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("INSERT INTO schema_migrations").WithArgs("016_backfill_import_origins.sql").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs("017_problem_group_key.sql").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectExec("ALTER TABLE problem_cards ADD COLUMN groupKey").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("INSERT INTO schema_migrations").WithArgs("017_problem_group_key.sql").WillReturnResult(sqlmock.NewResult(0, 1))
+	for _, item := range []struct{ version, table string }{
+		{"018_users.sql", "users"},
+		{"019_user_sessions.sql", "user_sessions"},
+	} {
+		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs(item.version).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectExec("CREATE TABLE IF NOT EXISTS " + item.table).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec("INSERT INTO schema_migrations").WithArgs(item.version).WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+	for _, item := range []struct{ version, prefix string }{
+		{"020_problem_workflow.sql", "ALTER TABLE problem_cards"},
+		{"021_problem_actor.sql", "ALTER TABLE problem_events"},
+	} {
+		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs(item.version).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectExec(item.prefix).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec("INSERT INTO schema_migrations").WithArgs(item.version).WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs("022_classification_labels.sql").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectExec("CREATE TABLE IF NOT EXISTS classification_labels").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("INSERT INTO schema_migrations").WithArgs("022_classification_labels.sql").WillReturnResult(sqlmock.NewResult(0, 1))
+	for _, item := range []struct{ version, table string }{
+		{"023_import_previews.sql", "import_previews"},
+		{"024_import_jobs.sql", "import_jobs"},
+		{"025_dataset_permissions.sql", "dataset_permissions"},
+	} {
+		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs(item.version).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectExec("CREATE TABLE IF NOT EXISTS " + item.table).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec("INSERT INTO schema_migrations").WithArgs(item.version).WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs("026_import_preview_scope.sql").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectExec("ALTER TABLE import_previews ADD COLUMN datasetId").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("INSERT INTO schema_migrations").WithArgs("026_import_preview_scope.sql").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("SELECT RELEASE_LOCK").WillReturnResult(sqlmock.NewResult(0, 0))
 	if err := Apply(context.Background(), db); err != nil {
 		t.Fatal(err)

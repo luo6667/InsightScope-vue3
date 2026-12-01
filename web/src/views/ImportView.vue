@@ -19,25 +19,36 @@ import {
   Info,
   MessagesSquare,
   Radio,
-  UploadCloud,
 } from 'lucide-vue-next'
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 
-import { createFeedDataset, createScenarioDataset, importComments, listScenarios } from '@/api/api'
+import {
+  createFeedDataset,
+  createScenarioDataset,
+  importComments,
+  listScenarios,
+} from '@/api/api'
+import { http } from '@/api/client'
 import ImportFieldsModal from '@/components/ImportFieldsModal.vue'
-import { Button, Card, Field, Input, PageHeader, Textarea } from '@/components/ui'
+import { Button, Card, Field, Input, PageHeader, Select, Textarea } from '@/components/ui'
 import { fieldCls } from '@/components/ui/field'
+import { useDatasets } from '@/composables/useData'
 import { useImportForm } from '@/composables/useImportForm'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
-import { type CsvRow, downloadCsvTemplate, parseCsv } from '@/lib/csv'
-import { csvImportSchema, feedImportSchema, firstError, pasteImportSchema } from '@/lib/validation'
+import { getCurrentUser } from '@/lib/auth'
+import { downloadCsvTemplate, splitCsvLine } from '@/lib/csv'
+import { errMsg } from '@/lib/errors'
+import { feedImportSchema, firstError, pasteImportSchema } from '@/lib/validation'
 
 const invalidate = useInvalidateDataset()
 const router = useRouter()
+const isAdmin = getCurrentUser()?.role === 'admin'
 
 /** 内置场景列表（queryKey 与 React 版一致：['scenarios']） */
 const { data: scenarios } = useQuery({ queryKey: ['scenarios'], queryFn: listScenarios })
+const { data: datasets } = useDatasets()
 
 const showFields = ref(false)
 
@@ -90,73 +101,114 @@ const submitPaste = async () => {
   )
 }
 
-// ============ CSV 文件导入（原 CsvImport） ============
-const csvFileRef = useTemplateRef<HTMLInputElement>('csvFileRef')
-const csvFileName = ref('')
-const csvRows = ref<CsvRow[] | null>(null)
-const { loading: csvLoading, error: csvError, fail: csvFail, run: csvRun } = useImportForm()
-
-/** 原 `rows.slice(0, 3)`；顺带避免模板里对可能为 null 的 rows 取值 */
-const csvPreview = computed(() => (csvRows.value ?? []).slice(0, 3))
-
-const onCsvFile = (file: File | undefined) => {
+const importedDatasets = computed(() => datasets.value?.filter((d) => d.type === 'imported' && d.permissions?.includes('append_import')) ?? [])
+type Preview = { id: string; totalCount: number; validCount: number; invalidCount: number; errors: string[]; samples: { row: number; content: string; author: string }[] }
+type ImportJob = { id: string; datasetId: string; status: string; totalCount: number; processedCount: number; addedCount: number; skippedCount: number; failedCount: number; errorMessage: string }
+const asyncFile = ref<File | null>(null)
+const asyncHeaders = ref<string[]>([])
+const asyncMapping = ref<Record<string, string>>({ content: '' })
+const asyncPreview = ref<Preview | null>(null)
+const asyncJob = ref<ImportJob | null>(null)
+const asyncHistory = ref<ImportJob[]>([])
+const asyncTarget = ref('new')
+watch(importedDatasets, (list) => { if (!isAdmin && (asyncTarget.value === 'new' || !list.some((d) => d.id === asyncTarget.value))) asyncTarget.value = list[0]?.id ?? '' }, { immediate: true })
+watch(asyncTarget, () => { asyncPreview.value = null })
+const asyncName = ref('')
+const asyncError = ref('')
+const asyncBusy = ref(false)
+const mappingFields = [
+  { key: 'content', label: '评论内容（必填）' }, { key: 'author', label: '作者' },
+  { key: 'platform', label: '来源平台' }, { key: 'sentiment', label: '情感' },
+  { key: 'sourceId', label: '来源 ID' }, { key: 'sourceUrl', label: '原文链接' },
+  { key: 'timestamp', label: '反馈时间' },
+]
+let importPoll: ReturnType<typeof setInterval> | null = null
+onUnmounted(() => { if (importPoll) clearInterval(importPoll) })
+watch(asyncTarget, async (id) => {
+  asyncHistory.value = []
+  if (id === 'new') return
+  try { asyncHistory.value = (await http.get<{ jobs: ImportJob[] }>(`/datasets/${id}/import-jobs`)).data.jobs }
+  catch (error) { asyncError.value = errMsg(error) }
+})
+const selectAsyncFile = async (event: Event) => {
+  const file = (event.target as HTMLInputElement).files?.[0] ?? null
+  asyncFile.value = file; asyncPreview.value = null; asyncJob.value = null; asyncError.value = ''
   if (!file) return
-  csvFileName.value = file.name
-  csvFail(null)
-  const reader = new FileReader()
-  reader.onload = () => {
-    // parseCsv 现在会在「多列但没有可识别的表头」时抛错（此前静默取第 0 列，
-    // 会把整行数据塞进 content 并提示导入成功）。这里必须自己兜住：
-    // reader.onload 的异常不会走到 useImportForm 的 try/catch，会变成未捕获错误。
-    let parsed: CsvRow[]
-    try {
-      parsed = parseCsv(String(reader.result ?? ''))
-    } catch (e) {
-      csvRows.value = null
-      csvFail(e instanceof Error ? e.message : 'CSV 解析失败')
-      return
+  try {
+    const start = await file.slice(0, 16384).text()
+    asyncHeaders.value = splitCsvLine(start.split(/\r?\n/, 1)[0] ?? '').map((value) => value.replace(/^\ufeff/, '').trim())
+    const aliases: Record<string, RegExp> = {
+      content: /^(content|评论|内容|评论内容|text|review_text)$/i,
+      author: /^(author|作者|用户|昵称)$/i,
+      platform: /^(platform|平台|来源)$/i,
+      sentiment: /^(sentiment|情感|情绪)$/i,
+      sourceId: /^(sourceId|来源ID|原始ID)$/i,
+      sourceUrl: /^(sourceUrl|原文链接|来源链接)$/i,
+      timestamp: /^(timestamp|评论时间|反馈时间|时间)$/i,
     }
-    if (parsed.length === 0) {
-      csvRows.value = null
-      csvFail('未能解析出评论，请确认 CSV 首行包含列名（content / 评论 / 内容）')
-      return
+    asyncMapping.value = Object.fromEntries(
+      mappingFields.map(({ key }) => [key, asyncHeaders.value.find((header) => aliases[key]?.test(header)) ?? '']),
+    )
+  } catch { asyncError.value = '读取 CSV 表头失败' }
+}
+const preflightAsync = async () => {
+  if (!asyncFile.value || !asyncMapping.value.content) return
+  asyncBusy.value = true; asyncError.value = ''; asyncPreview.value = null
+  try {
+    const form = new FormData(); form.append('file', asyncFile.value); form.append('mapping', JSON.stringify(asyncMapping.value)); form.append('datasetId', asyncTarget.value === 'new' ? '' : asyncTarget.value)
+    const { data } = await http.post<{ preview: Preview }>('/import-previews', form)
+    asyncPreview.value = data.preview
+  } catch (error) { asyncError.value = errMsg(error) }
+  finally { asyncBusy.value = false }
+}
+const pollImportJob = async () => {
+  if (!asyncJob.value) return
+  try {
+    const { data } = await http.get<{ job: ImportJob }>(`/import-jobs/${asyncJob.value.id}`)
+    asyncJob.value = data.job
+    if (['succeeded', 'failed', 'cancelled'].includes(data.job.status) && importPoll) {
+      clearInterval(importPoll); importPoll = null
+      if (data.job.status === 'succeeded') { invalidate.datasets(); toast.success(`导入完成，新增 ${data.job.addedCount} 条`) }
     }
-    csvRows.value = parsed
+  } catch (error) { asyncError.value = errMsg(error) }
+}
+const confirmAsync = async () => {
+  if (!asyncPreview.value || (asyncTarget.value === 'new' && !asyncName.value.trim())) return
+  asyncBusy.value = true; asyncError.value = ''
+  try {
+    const { data } = await http.post<{ job: ImportJob }>('/import-jobs', {
+      previewId: asyncPreview.value.id, datasetId: asyncTarget.value === 'new' ? '' : asyncTarget.value,
+      name: asyncName.value.trim(), platform: 'CSV 导入',
+    })
+    asyncJob.value = data.job
+    await pollImportJob()
+    if (asyncJob.value && !['succeeded', 'failed', 'cancelled'].includes(asyncJob.value.status)) {
+      importPoll = setInterval(() => { void pollImportJob() }, 1500)
+    }
+  } catch (error) { asyncError.value = errMsg(error) }
+  finally { asyncBusy.value = false }
+}
+const cancelAsync = async () => {
+  if (!asyncJob.value) return
+  try { await http.post(`/import-jobs/${asyncJob.value.id}/cancel`); await pollImportJob() }
+  catch (error) { asyncError.value = errMsg(error) }
+}
+const retryAsync = async () => {
+  if (!asyncJob.value) return
+  try {
+    await http.post(`/import-jobs/${asyncJob.value.id}/retry`)
+    await pollImportJob()
+    if (!importPoll) importPoll = setInterval(() => { void pollImportJob() }, 1500)
+  } catch (error) { asyncError.value = errMsg(error) }
+}
+const showAsyncHistory = async (item: ImportJob) => {
+  asyncJob.value = item
+  if (importPoll) { clearInterval(importPoll); importPoll = null }
+  await pollImportJob()
+  if (asyncJob.value && !['succeeded', 'failed', 'cancelled'].includes(asyncJob.value.status)) {
+    importPoll = setInterval(() => { void pollImportJob() }, 1500)
   }
-  reader.readAsText(file, 'utf-8')
 }
-
-/** 文件 input 的 change：React 的 e.target.files?.[0] 在 Vue 里从事件对象取 */
-const onCsvFileChange = (e: Event) => {
-  onCsvFile((e.target as HTMLInputElement).files?.[0])
-}
-
-const submitCsv = async () => {
-  if (!csvRows.value || csvRows.value.length === 0) return
-  const parsed = csvImportSchema.safeParse({ rows: csvRows.value })
-  if (!parsed.success) {
-    csvFail(firstError(parsed.error))
-    return
-  }
-  // csvImportRowSchema 的 content 是可选的（与后端 importCommentSchema 对齐；CSV 解析层已滤掉空内容），
-  // 这里用类型守卫收窄为 CsvRow（content 必填），提交的数据与收窄前完全一致，不做兜底改写。
-  const rows = parsed.data.rows.filter((r): r is CsvRow => r.content !== undefined)
-  await csvRun(
-    () =>
-      importComments(
-        rows.map((row) => ({
-          content: row.content,
-          author: row.author,
-          platform: row.platform,
-          sentiment: row.sentiment,
-          analyzed: false,
-        })),
-      ),
-    (r) => `CSV 导入成功，共 ${r.count} 条评论`,
-    goDashboard,
-  )
-}
-
 // ============ URL 定时抓取（原 FeedImport） ============
 const feedName = ref('')
 const feedUrl = ref('')
@@ -201,11 +253,11 @@ const closeFields = () => {
       </template>
     </PageHeader>
 
-    <h2 class="mt-8 flex items-center gap-2 text-sm font-medium text-ink-200">
+    <h2 v-if="isAdmin" class="mt-8 flex items-center gap-2 text-sm font-medium text-ink-200">
       <FileUp :size="15" class="text-accent-600 dark:text-accent-400" />
-      内置舆情场景
+      演示数据 · 内置舆情场景
     </h2>
-    <div class="mt-3 grid gap-3 lg:grid-cols-2">
+    <div v-if="isAdmin" class="mt-3 grid gap-3 lg:grid-cols-2">
       <button
         v-for="(s, i) in scenarios ?? []"
         :key="s.id"
@@ -256,11 +308,11 @@ const closeFields = () => {
       </button>
     </div>
 
-    <h2 class="mt-9 flex items-center gap-2 text-sm font-medium text-ink-200">
+    <h2 v-if="isAdmin" class="mt-9 flex items-center gap-2 text-sm font-medium text-ink-200">
       <ClipboardPaste :size="15" class="text-accent-600 dark:text-accent-400" />
       粘贴评论导入
     </h2>
-    <div class="mt-3">
+    <div v-if="isAdmin" class="mt-3">
       <Card class="p-5">
         <Field label="数据集名称（可选）">
           <input
@@ -290,62 +342,48 @@ const closeFields = () => {
       </Card>
     </div>
 
-    <h2 class="mt-9 flex items-center gap-2 text-sm font-medium text-ink-200">
+    <h2 v-if="isAdmin || importedDatasets.length" class="mt-9 flex items-center gap-2 text-sm font-medium text-ink-200">
       <FileSpreadsheet :size="15" class="text-accent-600 dark:text-accent-400" />
-      CSV 文件导入
+      大批量 CSV 导入 · 字段映射与预检
     </h2>
-    <div class="mt-3">
-      <Card class="p-5">
-        <input
-          ref="csvFileRef"
-          type="file"
-          accept=".csv,text/csv"
-          class="hidden"
-          @change="onCsvFileChange"
-        />
-        <div class="flex flex-wrap items-center gap-3">
-          <Button variant="outline" @click="csvFileRef?.click()">
-            <UploadCloud :size="15" />
-            选择 CSV 文件
-          </Button>
-          <Button variant="ghost" size="sm" @click="downloadCsvTemplate">
-            <FileDown :size="13" />
-            下载 CSV 模板
-          </Button>
-          <span v-if="csvFileName" class="text-xs text-ink-400">{{ csvFileName }}</span>
-          <template v-if="csvRows && csvRows.length > 0">
-            <span class="text-xs text-ink-400"
-              >解析出
-              <span class="tabular-nums text-ink-200">{{ csvRows.length }}</span> 条评论</span
-            >
-            <Button variant="primary" size="sm" :disabled="csvLoading" @click="submitCsv">
-              <FileUp :size="13" />
-              {{ csvLoading ? '导入中…' : '导入' }}
-            </Button>
-          </template>
-        </div>
-        <div v-if="csvError" class="mt-2 text-xs text-red-600 dark:text-red-400">
-          {{ csvError }}
-        </div>
-        <div
-          v-if="csvRows && csvRows.length > 0"
-          class="mt-3 rounded-lg border border-ink-800 bg-ink-950 p-3"
-        >
-          <div class="mb-2 text-xs text-ink-400">预览（前 3 条）</div>
-          <div class="space-y-1.5">
-            <div v-for="(r, i) in csvPreview" :key="i" class="truncate text-[13px] text-ink-200">
-              <span class="text-ink-500">{{ i + 1 }}.</span> {{ r.content }}
-            </div>
-          </div>
-        </div>
-      </Card>
-    </div>
+    <Card v-if="isAdmin || importedDatasets.length" class="mt-3 space-y-4 p-5">
+      <p class="text-xs text-ink-400">最多 5 万行、64 MB。CSV 首行是列名；评论内容必填，其余列可选。先核对字段映射并预检，再确认导入；失败可从已完成位置重试。</p>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <Field label="导入到"><Select v-model="asyncTarget"><option v-if="isAdmin" value="new">新建产品</option><option v-for="dataset in importedDatasets" :key="dataset.id" :value="dataset.id">{{ dataset.name }}</option></Select></Field>
+        <Field v-if="asyncTarget === 'new'" label="产品名称"><Input v-model="asyncName" placeholder="例如：电商售后反馈" /></Field>
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <input type="file" accept=".csv,text/csv" class="block max-w-full text-xs text-ink-300" @change="selectAsyncFile" />
+        <Button variant="ghost" size="sm" @click="downloadCsvTemplate"><FileDown :size="13" />下载 CSV 模板</Button>
+      </div>
+      <div v-if="asyncHeaders.length" class="grid gap-3 sm:grid-cols-2">
+        <Field v-for="field in mappingFields" :key="field.key" :label="field.label">
+          <Select v-model="asyncMapping[field.key]"><option value="">不导入此字段</option><option v-for="header in asyncHeaders" :key="header" :value="header">{{ header }}</option></Select>
+        </Field>
+      </div>
+      <Button variant="outline" :disabled="asyncBusy || !asyncFile || !asyncMapping.content" @click="preflightAsync">{{ asyncBusy ? '检查中…' : '预检 CSV' }}</Button>
+      <div v-if="asyncPreview" class="rounded-lg border border-ink-800 bg-ink-950 p-4 text-xs text-ink-300">
+        <div>共 {{ asyncPreview.totalCount }} 行；有效 {{ asyncPreview.validCount }}，无效 {{ asyncPreview.invalidCount }}。</div>
+        <div v-for="sample in asyncPreview.samples" :key="sample.row" class="mt-2 truncate">第 {{ sample.row }} 行：{{ sample.content }}</div>
+        <div v-for="message in asyncPreview.errors" :key="message" class="mt-1 text-red-400">{{ message }}</div>
+        <Button variant="primary" class="mt-4" :disabled="asyncBusy || (asyncTarget === 'new' && !asyncName.trim())" @click="confirmAsync">确认并开始导入</Button>
+      </div>
+      <div v-if="asyncJob" class="rounded-lg border border-ink-800 p-4 text-xs text-ink-300">
+        <div>任务 #{{ asyncJob.id }} · {{ asyncJob.status }} · 已处理 {{ asyncJob.processedCount }} / {{ asyncJob.totalCount }}</div>
+        <div class="mt-2 h-2 overflow-hidden rounded bg-ink-800"><div class="h-full bg-accent-500 transition-all" :style="{ width: `${asyncJob.totalCount ? Math.round(asyncJob.processedCount / asyncJob.totalCount * 100) : 0}%` }"></div></div>
+        <div class="mt-2">新增 {{ asyncJob.addedCount }} · 重复跳过 {{ asyncJob.skippedCount }} · 无效 {{ asyncJob.failedCount }}</div>
+        <div v-if="asyncJob.errorMessage" class="mt-2 text-red-400">{{ asyncJob.errorMessage }}</div>
+        <div class="mt-3 flex gap-2"><Button v-if="['pending', 'running'].includes(asyncJob.status)" size="sm" variant="outline" @click="cancelAsync">取消任务</Button><Button v-if="['failed', 'cancelled'].includes(asyncJob.status)" size="sm" @click="retryAsync">重试</Button><RouterLink v-if="asyncJob.status === 'succeeded'" :to="`/problems?dataset=${asyncJob.datasetId}`" class="text-accent-400 underline">查看问题卡片</RouterLink></div>
+      </div>
+      <div v-if="asyncHistory.length" class="text-xs text-ink-400">最近导入任务：<button v-for="item in asyncHistory" :key="item.id" class="ml-2 text-accent-400 underline" @click="showAsyncHistory(item)">#{{ item.id }} {{ item.status }}</button></div>
+      <div v-if="asyncError" role="alert" class="text-xs text-red-400">{{ asyncError }}</div>
+    </Card>
 
-    <h2 class="mt-9 flex items-center gap-2 text-sm font-medium text-ink-200">
+    <h2 v-if="isAdmin" class="mt-9 flex items-center gap-2 text-sm font-medium text-ink-200">
       <Radio :size="15" class="text-accent-600 dark:text-accent-400" />
       URL 定时抓取
     </h2>
-    <div class="mt-3">
+    <div v-if="isAdmin" class="mt-3">
       <Card class="p-5">
         <div class="grid gap-3 lg:grid-cols-2">
           <Field label="数据集名称（可选）">

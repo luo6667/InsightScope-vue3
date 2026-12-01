@@ -67,6 +67,7 @@ func TestCommentListKeepsResponseShape(t *testing.T) {
 	mock.ExpectQuery("SELECT .* FROM `comments`").WillReturnRows(sqlmock.NewRows([]string{
 		"id", "datasetId", "content", "author", "platform", "timestamp", "sentiment", "sentimentScore", "topics", "keywords", "analyzed",
 	}).AddRow(99, "7", "闪退", "用户", "应用商店", time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC), "neg", -0.8, `["闪退"]`, `["崩溃"]`, true))
+	mock.ExpectQuery("SELECT .* FROM `comment_origins`").WillReturnRows(sqlmock.NewRows([]string{"commentId", "sourceUrl"}))
 	w := httptest.NewRecorder()
 	(Server{DB: db}).Router().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/datasets/7/comments", nil))
 	if w.Code != http.StatusOK {

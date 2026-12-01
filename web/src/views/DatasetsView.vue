@@ -27,16 +27,19 @@ import type { DatasetInfo } from '@/api/types'
 import { Badge, Button, Card, CardSkeleton, EmptyState, PageHeader } from '@/components/ui'
 import { useDatasets } from '@/composables/useData'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
+import { getCurrentUser } from '@/lib/auth'
 import { errMsg } from '@/lib/errors'
 
 const typeLabel: Record<string, string> = {
-  builtin: '内置场景',
+  builtin: '演示数据',
   imported: '导入数据',
   feed: '定时抓取',
+  synthetic: '合成演示数据',
 }
 
 const invalidate = useInvalidateDataset()
 const { data: datasets, isLoading, error } = useDatasets(8000)
+const isAdmin = getCurrentUser()?.role === 'admin'
 const actionError = ref<string | null>(null)
 
 const queryError = computed(() => (error.value ? errMsg(error.value) : ''))
@@ -83,13 +86,17 @@ const feedPull = useMutation({
 const confirmDelete = (d: DatasetInfo) => {
   if (confirm(`确认删除「${d.name}」及其评论？`)) del.mutate(d.id)
 }
+const exportDataset = async (id: string) => {
+  try { await exportComments(id, 'csv') }
+  catch (error) { toast.error(errMsg(error)) }
+}
 </script>
 
 <template>
   <div class="mx-auto max-w-4xl px-6 py-8">
     <PageHeader title="数据集" desc="评论数据源，选择后进入监控台与分析">
       <template #extra>
-        <RouterLink to="/import">
+        <RouterLink v-if="isAdmin || datasets?.some((d) => d.permissions?.includes('append_import'))" to="/import">
           <Button variant="primary">
             <Plus :size="15" />
             导入数据
@@ -123,7 +130,7 @@ const confirmDelete = (d: DatasetInfo) => {
           <Database :size="26" :stroke-width="1.6" />
         </template>
         <template #action>
-          <RouterLink to="/import">
+          <RouterLink v-if="isAdmin" to="/import">
             <Button variant="primary">
               <Plus :size="15" />
               去导入
@@ -177,22 +184,22 @@ const confirmDelete = (d: DatasetInfo) => {
         </div>
         <div class="flex shrink-0 items-center gap-1.5">
           <template v-if="d.type === 'feed'">
-            <Button v-if="d.feedRunning" size="sm" variant="ghost" @click="feedStop.mutate(d.id)">
+            <Button v-if="d.feedRunning && d.permissions?.includes('append_import')" size="sm" variant="ghost" @click="feedStop.mutate(d.id)">
               <Pause :size="12" />
               停止
             </Button>
-            <Button v-else size="sm" variant="ghost" @click="feedStart.mutate(d.id)">
+            <Button v-else-if="d.permissions?.includes('append_import')" size="sm" variant="ghost" @click="feedStart.mutate(d.id)">
               <Play :size="12" />
               启动
             </Button>
-            <el-tooltip content="立即抓取一次" placement="top">
+            <el-tooltip v-if="d.permissions?.includes('append_import')" content="立即抓取一次" placement="top">
               <Button size="sm" variant="ghost" @click="feedPull.mutate(d.id)">
                 <RefreshCw :size="12" />
               </Button>
             </el-tooltip>
           </template>
           <el-tooltip content="导出 CSV" placement="top">
-            <Button size="sm" variant="ghost" @click="exportComments(d.id, 'csv')">
+            <Button size="sm" variant="ghost" @click="exportDataset(d.id)">
               <Download :size="12" />
             </Button>
           </el-tooltip>
@@ -205,7 +212,7 @@ const confirmDelete = (d: DatasetInfo) => {
           <RouterLink :to="`/analysis?dataset=${d.id}`">
             <Button size="sm">分析</Button>
           </RouterLink>
-          <Button size="sm" variant="ghost" @click="confirmDelete(d)">
+          <Button v-if="isAdmin" size="sm" variant="ghost" @click="confirmDelete(d)">
             <Trash2 :size="13" class="text-ink-400 hover:text-red-600 dark:hover:text-red-400" />
           </Button>
         </div>

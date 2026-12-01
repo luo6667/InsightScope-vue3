@@ -21,9 +21,6 @@ func CheckProduction(getenv func(string) string) error {
 	if err != nil || limit <= 0 {
 		problems = append(problems, "RATE_LIMIT_PER_MIN 必须大于 0")
 	}
-	if token := strings.TrimSpace(getenv("ACCESS_TOKEN")); len(token) < 16 {
-		problems = append(problems, "ACCESS_TOKEN 长度必须至少 16 位")
-	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
 	}

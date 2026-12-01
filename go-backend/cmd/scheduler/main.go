@@ -66,5 +66,6 @@ func main() {
 			}
 		}
 	}()
-	(api.Server{DB: db, FeedQueue: tasks.Client{Queue: queue}}).RunFeedScheduler(ctx)
+	server := api.Server{DB: db, FeedQueue: tasks.Client{Queue: queue}}
+	server.RunFeedScheduler(ctx)
 }

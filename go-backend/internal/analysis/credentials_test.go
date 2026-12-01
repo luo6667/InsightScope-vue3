@@ -2,6 +2,8 @@ package analysis
 
 import (
 	"encoding/base64"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -42,5 +44,42 @@ func TestCredentialsRejectsInvalidKey(t *testing.T) {
 	}
 	if _, err := NewCredentials(base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 16)))); err == nil {
 		t.Fatal("16-byte key accepted")
+	}
+}
+
+func TestLoadCredentialsReusesLocalKeyForManualStart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "analysis.key")
+	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
+	if err := os.WriteFile(path, []byte(key+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(string) string { return "" }
+	loaded, err := LoadCredentials(getenv, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce, ciphertext, err := loaded.Encrypt(1, AIConfig{APIKey: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loaded.Decrypt(1, nonce, ciphertext); err != nil {
+		t.Fatal(err)
+	}
+	other := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 32)))
+	if _, err := LoadCredentials(func(name string) string {
+		if name == "ANALYSIS_ENCRYPTION_KEY" {
+			return other
+		}
+		return ""
+	}, path); err == nil {
+		t.Fatal("mismatched environment key accepted")
+	}
+	if _, err := LoadCredentials(func(name string) string {
+		if name == "GO_ENV" {
+			return "production"
+		}
+		return ""
+	}, path); err == nil {
+		t.Fatal("production read the local development key")
 	}
 }

@@ -6,7 +6,7 @@
  * 统一「选择数据集…」占位文案与选项渲染,避免各处重复 map。
  *
  * React → Vue：ui 的 <Select> + <option> → Element Plus 的 <el-select> / <el-option>
- * （EP 组件由 unplugin-vue-components 自动引入，不写 import）；选项文案、空值项与原版一致。
+ * （EP 组件由 unplugin-vue-components 自动引入，不写 import）；保留空值占位提示。
  * 宽度：EP 的 .el-select 自带 `width: var(--el-select-width)`（=100%）且未包在 @layer 里，
  * 会压过 Tailwind 的 w-56，所以把 className 放在外层 div 上、让 el-select 填满该 div，
  * 这样四个调用页拿到的仍是原来的 14rem 宽度（className prop 字符串未改动）。
@@ -43,8 +43,6 @@ const handleChange = (id: unknown) => props.onChange(String(id ?? ''))
       placeholder="选择数据集…"
       @change="handleChange"
     >
-      <!-- 等价原 TSX 的 <option value="">选择数据集…</option>：保留「清回空值」的能力 -->
-      <el-option label="选择数据集…" value="" />
       <el-option
         v-for="d in props.datasets ?? []"
         :key="d.id"

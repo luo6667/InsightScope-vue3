@@ -12,7 +12,7 @@ defineProps<{ to: string; label: string; icon: Component; active: boolean }>()
 </script>
 
 <template>
-  <RouterLink :to="to" class="block">
+  <RouterLink :to="to" class="nav-item block">
     <span
       class="relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-all duration-150"
       :class="
@@ -27,7 +27,7 @@ defineProps<{ to: string; label: string; icon: Component; active: boolean }>()
         class="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-accent-400"
         :transition="{ type: 'spring', stiffness: 420, damping: 34 }"
       />
-      <component :is="icon" :size="17" :stroke-width="2" class="shrink-0" />
+      <component :is="icon" :size="17" :stroke-width="2" class="nav-icon shrink-0" />
       <span>{{ label }}</span>
     </span>
   </RouterLink>

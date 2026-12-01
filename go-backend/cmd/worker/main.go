@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	mysqlDriver "github.com/go-sql-driver/mysql"
@@ -34,10 +35,10 @@ func main() {
 	if err != nil {
 		log.Fatal("MySQL connection failed: ", err)
 	}
-	if !db.Migrator().HasTable("analysis_job_secrets") || !db.Migrator().HasTable("dataset_versions") {
+	if !db.Migrator().HasTable("analysis_job_secrets") || !db.Migrator().HasTable("dataset_versions") || !db.Migrator().HasTable("import_jobs") {
 		log.Fatal("run go run ./cmd/migrate before starting the worker")
 	}
-	credentials, err := analysis.NewCredentials(os.Getenv("ANALYSIS_ENCRYPTION_KEY"))
+	credentials, err := analysis.LoadCredentials(os.Getenv, filepath.Join(".local", "analysis.key"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -50,12 +51,18 @@ func main() {
 	if err := redisClient.Ping(ctx).Err(); err != nil {
 		log.Fatal("Redis connection failed: ", err)
 	}
+	queue := asynq.NewClient(asynq.RedisClientOpt{Addr: redisAddr, Password: redisPassword})
+	defer queue.Close()
+	if err := api.RecoverImportJobs(context.Background(), db, tasks.Client{Queue: queue}, true); err != nil {
+		log.Fatal("import job recovery failed: ", err)
+	}
 	publisher := realtime.Publisher{Redis: redisClient}
 	worker := analysis.Worker{DB: db, Credentials: credentials, Events: publisher, Locks: analysis.RedisLocks{Redis: redisClient}, Alerts: &alerts.Engine{DB: db, Events: publisher}, CacheVersioning: true}
-	server := asynq.NewServer(asynq.RedisClientOpt{Addr: redisAddr, Password: redisPassword}, asynq.Config{Concurrency: 4, Queues: map[string]int{"analysis": 1, "feed": 1}})
+	server := asynq.NewServer(asynq.RedisClientOpt{Addr: redisAddr, Password: redisPassword}, asynq.Config{Concurrency: 4, Queues: map[string]int{"analysis": 1, "feed": 1, "import": 1}})
 	mux := asynq.NewServeMux()
 	mux.HandleFunc(tasks.AnalysisType, worker.Handle)
 	feedWorker := api.Server{DB: db, FeedRedis: redisClient, StatsRedis: redisClient, Events: publisher, Alerts: worker.Alerts}
 	mux.HandleFunc(tasks.FeedType, feedWorker.HandleFeed)
+	mux.HandleFunc(tasks.ImportType, feedWorker.HandleImport)
 	log.Fatal(server.Run(mux))
 }

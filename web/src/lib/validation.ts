@@ -67,6 +67,9 @@ export const csvImportRowSchema = z.object({
   author: z.string().max(64).optional(),
   platform: z.string().max(64).optional(),
   sentiment: z.enum(SENTIMENTS).optional(),
+  sourceId: z.string().max(191).optional(),
+  sourceUrl: z.string().max(1000).optional(),
+  timestamp: z.string().optional(),
 })
 
 export const csvImportSchema = z.object({

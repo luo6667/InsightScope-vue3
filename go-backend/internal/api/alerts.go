@@ -34,6 +34,7 @@ func (s Server) listRules(c *gin.Context) {
 	if id != "" {
 		query = query.Where("datasetId = ?", id)
 	}
+	query = s.scopedDatasetQuery(c, query)
 	var rules []data.AlertRule
 	if err := query.Find(&rules).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器内部错误"})
@@ -65,6 +66,7 @@ func (s Server) listAlerts(c *gin.Context) {
 	if id != "" {
 		query = query.Where("datasetId = ?", id)
 	}
+	query = s.scopedDatasetQuery(c, query)
 	var alerts []data.Alert
 	if err := query.Order("triggeredAt DESC").Offset(skip).Limit(limit).Find(&alerts).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器内部错误"})
@@ -77,6 +79,43 @@ func (s Server) listAlerts(c *gin.Context) {
 			"triggeredAt": a.TriggeredAt.Format(time.RFC3339Nano), "acknowledged": a.Acknowledged})
 	}
 	c.JSON(http.StatusOK, gin.H{"alerts": items})
+}
+
+func (s Server) getAlertContext(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		c.JSON(400, gin.H{"error": "告警 ID 不合法"})
+		return
+	}
+	var alert data.Alert
+	if err := s.DB.WithContext(c).First(&alert, id).Error; err != nil {
+		c.JSON(404, gin.H{"error": "告警不存在"})
+		return
+	}
+	var comments []data.Comment
+	if err := s.DB.WithContext(c).Joins("JOIN alert_evidence ae ON ae.commentId = comments.id").Where("ae.alertId = ?", id).Order("comments.timestamp DESC").Find(&comments).Error; err != nil {
+		c.JSON(500, gin.H{"error": "服务器内部错误"})
+		return
+	}
+	sampled := false
+	if len(comments) == 0 {
+		sampled = true
+		query := s.DB.WithContext(c).Where("datasetId = ? AND timestamp <= ?", alert.DatasetID, alert.TriggeredAt)
+		if alert.Type == "negativity" {
+			query = query.Where("sentiment = ?", "neg")
+		}
+		if err := query.Order("timestamp DESC").Limit(5).Find(&comments).Error; err != nil {
+			c.JSON(500, gin.H{"error": "服务器内部错误"})
+			return
+		}
+	}
+	items := make([]gin.H, 0, len(comments))
+	for _, row := range comments {
+		var link data.ProblemCommentLink
+		_ = s.DB.WithContext(c).Where("commentId = ?", row.ID).Limit(1).Find(&link).Error
+		items = append(items, gin.H{"id": strconv.FormatUint(row.ID, 10), "content": row.Content, "timestamp": row.Timestamp, "sentiment": row.Sentiment, "problemId": strconv.FormatUint(link.ProblemID, 10)})
+	}
+	c.JSON(200, gin.H{"alertId": strconv.FormatUint(alert.ID, 10), "datasetId": alert.DatasetID, "message": alert.Message, "sampled": sampled, "comments": items})
 }
 
 func alertPageInt(c *gin.Context, name string, fallback, min, max int) (int, bool) {

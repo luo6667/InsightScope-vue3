@@ -2,27 +2,27 @@
 /**
  * 📘 ReportsView.vue —— 取代 src/views/ReportsPage.tsx
  *
- * 舆情报告页：AI 基于统计数据流式生成五段式周报，按数据集隔离保存历史（localStorage）。
- * 相比 React 版的差异：
- * - `useSettings()`（zustand）→ `useSettingsStore()`（Pinia）；
- * - `useState` → `ref`，`useRef`（AbortController / 生成代数）→ `shallowRef` / `ref`；
- * - `useEffect(..., [datasetId])` → `watch(datasetId, ..., { immediate: true })`（React 首渲染也会跑，
- *   所以补 `immediate`）；卸载终止流 → `onUnmounted`；
- * - 自动存历史 effect（依赖 report/generating/datasetId）→ `watch([...])`，不再需要 useRef 冻结
- *   datasets 引用：Vue 里 `datasets` 是稳定的 ref，读取它不会给 watch 增加依赖；
- * - `{data: datasets}` 直接解构 vue-query 的 ref，`stats.value` 在模板里自动解包。
+ * 舆情报告页：AI 基于统计数据流式生成五段式周报，按数据集把历史存入 MySQL。
+ * 首次打开时将此前保存在 localStorage 的报告迁入服务端；流式生成完整结束才写入历史。
  */
 import { Clock, FileDown, FileText, Loader2, SquareStop, Trash2, Wand2 } from 'lucide-vue-next'
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
-import type { DatasetStats } from '@/api/types'
+import {
+  createProblemReport,
+  deleteDatasetReport,
+  listDatasetReports,
+  listProblemReports,
+  saveDatasetReport,
+} from '@/api/api'
+import type { DatasetReport, DatasetStats, ProblemReport } from '@/api/types'
 import DatasetPicker from '@/components/DatasetPicker.vue'
 import { Button, Card, CardHeader, EmptyState, PageHeader } from '@/components/ui'
 import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useDatasets, useDatasetStats } from '@/composables/useData'
 import { streamChat } from '@/lib/ai'
-import { REPORT_HISTORY_KEY, REPORT_HISTORY_MAX } from '@/lib/constants'
+import { REPORT_HISTORY_KEY } from '@/lib/constants'
 import { downloadText } from '@/lib/download'
 import { errMsg } from '@/lib/errors'
 import { formatTime } from '@/lib/format'
@@ -46,7 +46,7 @@ interface SavedReport {
   content: string
 }
 
-function loadHistory(): SavedReport[] {
+function loadLegacyHistory(): SavedReport[] {
   return readJson<SavedReport[]>(REPORT_HISTORY_KEY, [])
 }
 
@@ -73,31 +73,90 @@ const { datasetId, setDatasetId } = useCurrentDataset()
 const settings = useSettingsStore()
 
 const { data: datasets } = useDatasets()
+const canGenerate = computed(() => datasets.value?.find((row) => row.id === datasetId.value)?.permissions?.includes('generate_reports') ?? false)
 const { data: stats } = useDatasetStats(datasetId)
 
 const report = ref('')
 const generating = ref(false)
 const error = ref<string | null>(null)
 // 历史记录按数据集各自隔离
-const history = ref<SavedReport[]>([])
-const activeHistory = ref<SavedReport | null>(null)
+const history = ref<DatasetReport[]>([])
+const activeHistory = ref<DatasetReport | null>(null)
+const problemReports = ref<ProblemReport[]>([])
+const activeProblemReport = ref<ProblemReport | null>(null)
+const creatingProblemReport = ref(false)
 const abortRef = shallowRef<AbortController | null>(null)
 // 生成代数：切换数据集/重复点击时使旧流失效，防止增量错写进新数据集
 const genIdRef = ref(0)
 const genDatasetRef = ref('')
 // 用户点了「停止生成」：本次生成不算完成，已生成的内容保留在页面上但不写入历史
-const stopped = ref(false)
-
 watch(
   datasetId,
-  () => {
-    history.value = loadHistory().filter((h) => h.datasetId === datasetId.value)
+  (id) => {
+    history.value = []
     activeHistory.value = null
+    problemReports.value = []
+    activeProblemReport.value = null
     // 切换数据集时终止仍在跑的旧流
     abortRef.value?.abort()
+    if (id) {
+      void loadReports(id)
+      void loadProblemReports(id)
+    }
   },
   { immediate: true },
 )
+
+async function loadReports(id: string) {
+  try {
+    const legacy = canGenerate.value ? loadLegacyHistory().filter((h) => h.datasetId === id) : []
+    for (const old of legacy) {
+      const timestamp = new Date(old.createdAt)
+      await saveDatasetReport(id, {
+        sourceKey: `legacy:${old.id}`,
+        datasetName: old.datasetName,
+        content: old.content,
+        createdAt: Number.isNaN(timestamp.getTime()) ? undefined : timestamp.toISOString(),
+      })
+    }
+    if (legacy.length)
+      writeJson(
+        REPORT_HISTORY_KEY,
+        loadLegacyHistory().filter((h) => h.datasetId !== id),
+      )
+    const rows = await listDatasetReports(id)
+    if (datasetId.value === id) history.value = rows
+  } catch (e) {
+    if (datasetId.value === id) error.value = errMsg(e)
+  }
+}
+
+async function loadProblemReports(id: string) {
+  try {
+    const rows = await listProblemReports(id)
+    if (datasetId.value === id) problemReports.value = rows
+  } catch (e) {
+    if (datasetId.value === id) error.value = errMsg(e)
+  }
+}
+
+async function generateProblemReport() {
+  if (!datasetId.value || creatingProblemReport.value) return
+  const id = datasetId.value
+  creatingProblemReport.value = true
+  error.value = null
+  try {
+    const saved = await createProblemReport(id)
+    if (datasetId.value !== id) return
+    problemReports.value = [saved, ...problemReports.value]
+    activeProblemReport.value = saved
+    toast.success('问题处理报告已保存')
+  } catch (e) {
+    error.value = errMsg(e)
+  } finally {
+    creatingProblemReport.value = false
+  }
+}
 
 // 卸载时终止流
 onUnmounted(() => abortRef.value?.abort())
@@ -108,9 +167,10 @@ const generate = async () => {
   const genId = ++genIdRef.value
   genDatasetRef.value = datasetId.value
   const curDataset = datasetId.value
+  const statsSnapshot = stats.value
+  const datasetName = datasets.value?.find((d) => d.id === curDataset)?.name ?? '数据集'
   generating.value = true
   error.value = null
-  stopped.value = false
   report.value = ''
   activeHistory.value = null
   const ac = new AbortController()
@@ -118,6 +178,7 @@ const generate = async () => {
   try {
     await streamChat(
       settings,
+      curDataset,
       [
         { role: 'system', content: REPORT_SYSTEM },
         { role: 'user', content: buildStatsText(stats.value) },
@@ -130,6 +191,21 @@ const generate = async () => {
       },
       ac.signal,
     )
+    if (
+      genIdRef.value === genId &&
+      datasetId.value === curDataset &&
+      !ac.signal.aborted &&
+      report.value.trim()
+    ) {
+      const saved = await saveDatasetReport(curDataset, {
+        sourceKey: `generated:${Date.now()}:${genId}`,
+        datasetName,
+        content: report.value,
+        metrics: statsSnapshot,
+      })
+      history.value = [saved, ...history.value]
+      toast.success('舆情周报已保存到 MySQL')
+    }
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') return
     error.value = errMsg(e)
@@ -142,33 +218,9 @@ const generate = async () => {
 /** 手动停止流式生成：中止上游请求（后端同时会中断对模型服务的连接），已生成内容保留在页面上 */
 const stop = () => {
   if (!generating.value) return
-  stopped.value = true
   abortRef.value?.abort()
+  toast.info('已停止生成，当前内容保留在页面上（可手动导出）')
 }
-
-// 生成完成时自动存入历史（绑定生成时所属数据集，防止切数据集后错存）
-watch([report, generating, datasetId], () => {
-  // 用户中途点了「停止生成」：页面保留半成品但不写历史、也不提示「已生成」
-  if (stopped.value && !generating.value) {
-    stopped.value = false
-    toast.info('已停止生成，当前内容保留在页面上（可手动导出）')
-    return
-  }
-  if (!report.value || generating.value || !datasetId.value) return
-  if (genDatasetRef.value !== datasetId.value) return // 本次报告属于其他数据集，不写入当前数据集历史
-  const datasetName = datasets.value?.find((d) => d.id === datasetId.value)?.name ?? '数据集'
-  const item: SavedReport = {
-    id: `${Date.now()}`,
-    datasetId: datasetId.value,
-    datasetName,
-    createdAt: formatTime(Date.now()),
-    content: report.value,
-  }
-  const next = [item, ...loadHistory()].slice(0, REPORT_HISTORY_MAX)
-  writeJson(REPORT_HISTORY_KEY, next)
-  history.value = next.filter((h) => h.datasetId === datasetId.value)
-  toast.success('舆情周报已生成并保存到历史')
-})
 
 const exportMd = (text: string) => {
   downloadText(
@@ -178,11 +230,14 @@ const exportMd = (text: string) => {
   )
 }
 
-const removeHistory = (id: string) => {
-  const next = loadHistory().filter((h) => h.id !== id)
-  writeJson(REPORT_HISTORY_KEY, next)
-  history.value = next.filter((h) => h.datasetId === datasetId.value)
-  if (activeHistory.value?.id === id) activeHistory.value = null
+const removeHistory = async (id: string) => {
+  try {
+    await deleteDatasetReport(datasetId.value, id)
+    history.value = history.value.filter((h) => h.id !== id)
+    if (activeHistory.value?.id === id) activeHistory.value = null
+  } catch (e) {
+    error.value = errMsg(e)
+  }
 }
 
 const onDatasetChange = (id: string) => {
@@ -201,7 +256,7 @@ const historyTitle = computed(() => {
 
 <template>
   <div class="mx-auto max-w-4xl px-6 py-8">
-    <PageHeader title="舆情报告" desc="AI 基于统计数据自动生成舆情周报（流式输出，自动保存历史）">
+    <PageHeader title="舆情报告" desc="AI 基于统计数据生成舆情周报，完整报告历史保存到 MySQL">
       <template #extra>
         <DatasetPicker
           :datasets="datasets"
@@ -223,11 +278,76 @@ const historyTitle = computed(() => {
       </EmptyState>
     </div>
 
+    <Card v-if="datasetId" class="mt-6 p-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="text-sm font-medium text-ink-100">问题处理报告</div>
+          <p class="mt-1 text-xs text-ink-400">
+            保存问题状态、处理记录和评论引用的快照，无需 AI Key
+          </p>
+        </div>
+        <Button v-if="canGenerate" size="sm" :disabled="creatingProblemReport" @click="generateProblemReport">
+          <FileText :size="14" />{{ creatingProblemReport ? '生成中…' : '生成处理报告' }}
+        </Button>
+      </div>
+      <div v-if="problemReports.length" class="mt-4 flex flex-wrap gap-2">
+        <button
+          v-for="item in problemReports"
+          :key="item.id"
+          class="rounded-lg border border-ink-700 px-3 py-1.5 text-xs text-ink-300 hover:border-accent-600"
+          @click="activeProblemReport = item"
+        >
+          {{ formatTime(item.createdAt) }} · {{ item.metrics.problems }} 个问题
+        </button>
+      </div>
+      <div v-if="activeProblemReport" class="mt-4 border-t border-ink-800 pt-4">
+        <div class="mb-3 flex justify-end">
+          <Button size="sm" variant="outline" @click="exportMd(activeProblemReport.content)">
+            <FileDown :size="14" />导出 Markdown
+          </Button>
+        </div>
+        <div class="whitespace-pre-wrap text-sm leading-relaxed text-ink-200">
+          {{ activeProblemReport.content }}
+        </div>
+        <div
+          v-if="activeProblemReport.references.length"
+          class="mt-4 border-t border-ink-800 pt-3 text-xs text-ink-400"
+        >
+          引用的原始评论
+        </div>
+        <div
+          v-for="reference in activeProblemReport.references"
+          :key="`${reference.problemId}:${reference.commentId}`"
+          class="mt-2 flex flex-wrap gap-2 text-xs"
+        >
+          <RouterLink
+            :to="{ path: '/problems', query: { dataset: datasetId, problem: reference.problemId } }"
+            class="text-accent-400 underline"
+            >问题卡片</RouterLink
+          >
+          <RouterLink
+            :to="{ path: '/comments', query: { dataset: datasetId, comment: reference.commentId } }"
+            class="text-accent-400 underline"
+            >评论 #{{ reference.commentId }}</RouterLink
+          >
+          <a
+            v-if="reference.sourceUrl"
+            :href="reference.sourceUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-accent-400 underline"
+            >外部原文</a
+          >
+          <span class="text-ink-400">{{ reference.content }}</span>
+        </div>
+      </div>
+    </Card>
+
     <div class="mt-6 grid gap-4 lg:grid-cols-[1fr_260px]">
       <!-- 生成区 -->
       <div>
         <div v-if="datasetId" class="flex flex-wrap items-center gap-2">
-          <Button v-if="!generating" variant="primary" :disabled="!stats" @click="generate">
+          <Button v-if="canGenerate && !generating" variant="primary" :disabled="!stats" @click="generate">
             <Wand2 :size="15" />
             生成舆情周报
           </Button>
@@ -309,7 +429,7 @@ const historyTitle = computed(() => {
           >
             <button class="w-full text-left" @click="activeHistory = h">
               <div class="truncate text-[13px] font-medium text-ink-100">{{ h.datasetName }}</div>
-              <div class="mt-0.5 text-[11px] text-ink-400">{{ h.createdAt }}</div>
+              <div class="mt-0.5 text-[11px] text-ink-400">{{ formatTime(h.createdAt) }}</div>
             </button>
             <div class="mt-2 flex gap-1">
               <button
@@ -319,6 +439,7 @@ const historyTitle = computed(() => {
                 导出
               </button>
               <button
+v-if="canGenerate"
                 class="rounded px-2 py-0.5 text-[11px] text-ink-400 hover:text-red-600 dark:hover:text-red-400"
                 @click="removeHistory(h.id)"
               >

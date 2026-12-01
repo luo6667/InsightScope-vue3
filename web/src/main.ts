@@ -11,8 +11,11 @@ import piniaPluginPersistedstate from 'pinia-plugin-persistedstate'
 import { createApp } from 'vue'
 
 import App from '@/App.vue'
+import { getCurrentUser, SESSION_CHANGED_EVENT } from '@/lib/auth'
 import router from '@/router'
 import { migrateLegacyStorage } from '@/stores'
+import { useSettingsStore } from '@/stores/settings'
+import { useWorkspaceStore } from '@/stores/workspace'
 
 /**
  * 📘 main.ts —— 取代 Next 的启动链路
@@ -82,8 +85,18 @@ app.config.errorHandler = (err) => {
 }
 
 app.use(pinia)
+let lastAccountId: string | null = null
+window.addEventListener(SESSION_CHANGED_EVENT, () => {
+  const nextId = getCurrentUser()?.id ?? null
+  if (nextId === lastAccountId) return
+  lastAccountId = nextId
+  queryClient.clear()
+  useWorkspaceStore(pinia).setDatasetId('')
+  useSettingsStore(pinia).switchAccount(nextId)
+})
 app.use(router)
 app.use(VueQueryPlugin, { queryClient })
+window.addEventListener('insight:permissions-changed', () => { void queryClient.invalidateQueries({ queryKey: ['datasets'] }) })
 
 try {
   app.mount('#app')

@@ -52,6 +52,7 @@ const settings = useSettingsStore()
 const invalidate = useInvalidateDataset()
 
 const { data: datasets } = useDatasets()
+const canAnalyze = computed(() => datasets.value?.find((row) => row.id === datasetId.value)?.permissions?.includes('run_analysis') ?? false)
 const { data: job } = useAnalysisJob(datasetId)
 
 const busy = ref(false)
@@ -152,23 +153,23 @@ const clearResults = () => {
 
     <template v-if="datasetId">
       <div class="mt-6 flex flex-wrap items-center gap-3">
-        <Button variant="primary" :disabled="busy || !!active" @click="start">
+        <Button v-if="canAnalyze" variant="primary" :disabled="busy || !!active" @click="start">
           <Play :size="15" />
           开始分析
         </Button>
-        <Button v-if="job?.status === 'running'" variant="outline" @click="pause">
+        <Button v-if="canAnalyze && job?.status === 'running'" variant="outline" @click="pause">
           <Pause :size="14" />
           暂停
         </Button>
-        <Button v-if="job?.status === 'paused'" variant="outline" @click="resume">
+        <Button v-if="canAnalyze && job?.status === 'paused'" variant="outline" @click="resume">
           <RotateCcw :size="14" />
           恢复
         </Button>
-        <Button v-if="active" variant="danger" @click="cancel">
+        <Button v-if="canAnalyze && active" variant="danger" @click="cancel">
           <Square :size="14" />
           取消
         </Button>
-        <Button variant="ghost" :disabled="busy" @click="clearResults">
+        <Button v-if="canAnalyze" variant="ghost" :disabled="busy" @click="clearResults">
           <Eraser :size="14" />
           清空分析结果
         </Button>

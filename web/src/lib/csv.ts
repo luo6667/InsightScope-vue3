@@ -12,6 +12,9 @@ export interface CsvRow {
   author?: string
   platform?: string
   sentiment?: Sentiment
+  sourceId?: string
+  sourceUrl?: string
+  timestamp?: string
 }
 
 /** 内容列表头别名（与既有实现一致，仅新增别名，不删旧别名） */
@@ -19,6 +22,9 @@ const CONTENT_HEADERS = ['content', '评论', '内容', '评论内容', 'comment
 const AUTHOR_HEADERS = ['author', '作者', '用户', '昵称']
 const PLATFORM_HEADERS = ['platform', '平台', '来源']
 const SENTIMENT_HEADERS = ['sentiment', '情感', '情绪']
+const SOURCE_ID_HEADERS = ['sourceid', 'id', '原始id', '来源id']
+const SOURCE_URL_HEADERS = ['sourceurl', 'url', '原文链接', '来源链接']
+const TIMESTAMP_HEADERS = ['timestamp', 'time', 'date', '时间', '评论时间']
 
 /**
  * 逐字符状态机：把整份 CSV 文本切成「记录（行）→ 字段（列）」二维数组。
@@ -135,6 +141,9 @@ export function parseCsv(text: string): CsvRow[] {
   const colAuthor = findCol(header, AUTHOR_HEADERS)
   const colPlatform = findCol(header, PLATFORM_HEADERS)
   const colSentiment = findCol(header, SENTIMENT_HEADERS)
+  const colSourceId = findCol(header, SOURCE_ID_HEADERS)
+  const colSourceUrl = findCol(header, SOURCE_URL_HEADERS)
+  const colTimestamp = findCol(header, TIMESTAMP_HEADERS)
 
   // 单列且首行不是内容列别名 → 视为无表头文件：每一条记录本身就是一条评论
   if (header.length === 1 && colContent < 0) {
@@ -149,7 +158,6 @@ export function parseCsv(text: string): CsvRow[] {
   const rows: CsvRow[] = []
   for (const cells of records.slice(1)) {
     const content = cells[colContent] ?? ''
-    if (!content) continue
     const row: CsvRow = { content }
     if (colAuthor >= 0) row.author = cells[colAuthor]
     if (colPlatform >= 0) row.platform = cells[colPlatform]
@@ -157,6 +165,9 @@ export function parseCsv(text: string): CsvRow[] {
       const sent = normalizeSentiment(cells[colSentiment] ?? '')
       if (sent) row.sentiment = sent
     }
+    if (colSourceId >= 0 && cells[colSourceId]) row.sourceId = cells[colSourceId]
+    if (colSourceUrl >= 0 && cells[colSourceUrl]) row.sourceUrl = cells[colSourceUrl]
+    if (colTimestamp >= 0 && cells[colTimestamp]) row.timestamp = cells[colTimestamp]
     rows.push(row)
   }
   return rows
@@ -165,10 +176,9 @@ export function parseCsv(text: string): CsvRow[] {
 /** 下载 CSV 模板（带 UTF-8 BOM，Excel 打开不乱码） */
 export function downloadCsvTemplate(): void {
   const csv = [
-    '评论,作者,平台,情感',
-    '快递太慢了，等了三天才到,小明,淘宝,neg',
-    '客服态度很好，问题解决很快,小红,京东,pos',
-    '手机用起来很流畅，性能不错,阿伟,天猫,pos',
+    '评论,作者,平台,情感,来源ID,原文链接,评论时间',
+    '快递太慢了，等了三天才到,小明,淘宝,neg,order-1001,https://example.com/review/1001,2026-11-30T10:00:00Z',
+    '客服态度很好，问题解决很快,小红,京东,pos,order-1002,https://example.com/review/1002,2026-11-30T11:00:00Z',
   ].join('\r\n')
   downloadText('\uFEFF' + csv, '评论导入模板.csv', 'text/csv;charset=utf-8')
 }

@@ -38,6 +38,8 @@ type importComment struct {
 	Keywords       []string        `json:"keywords"`
 	ID             json.RawMessage `json:"id"`
 	CommentID      json.RawMessage `json:"commentId"`
+	SourceID       string          `json:"sourceId"`
+	SourceURL      string          `json:"sourceUrl"`
 }
 
 type createDatasetBody struct {
@@ -197,6 +199,9 @@ func validateImportComment(c importComment) error {
 			return errors.New("评论 id 超过 191 字")
 		}
 	}
+	if len([]rune(c.SourceID)) > 191 || len(c.SourceURL) > 1000 {
+		return errors.New("来源标识或链接过长")
+	}
 	_, err := importTimestamp(c.Timestamp, time.Now())
 	return err
 }
@@ -235,6 +240,9 @@ func normalizedImport(c importComment, datasetID, platform string, timestamp tim
 	if sourceID == "" {
 		sourceID = rawScalar(c.CommentID)
 	}
+	if sourceID == "" {
+		sourceID = strings.TrimSpace(c.SourceID)
+	}
 	return data.Comment{DatasetID: datasetID, Content: content, Author: author, Platform: source,
 		Timestamp: timestamp, Sentiment: sentiment, SentimentScore: score, Topics: append([]string{}, c.Topics...),
 		Keywords: append([]string{}, c.Keywords...), Analyzed: c.Sentiment != nil, SourceID: sourceID}
@@ -245,6 +253,9 @@ func importDedupKey(c importComment) string {
 	id := rawScalar(c.ID)
 	if id == "" {
 		id = rawScalar(c.CommentID)
+	}
+	if id == "" {
+		id = strings.TrimSpace(c.SourceID)
 	}
 	if id != "" {
 		return "id:" + id

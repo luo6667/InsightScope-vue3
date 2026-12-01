@@ -1,0 +1,84 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { toast } from 'vue-sonner'
+
+import { listProblems } from '@/api/api'
+import { get, patch, post } from '@/api/client'
+import type { ProblemCard } from '@/api/types'
+import DatasetPicker from '@/components/DatasetPicker.vue'
+import { Button, Card, PageHeader, Select } from '@/components/ui'
+import { useCurrentDataset } from '@/composables/useCurrentDataset'
+import { useDatasets } from '@/composables/useData'
+
+type Label = { id: string; commentId: string; content: string; predictedProblemId: number | null; goldProblemId: number | null; reviewedAt: string | null }
+type Quality = { labeled: number; correct: number; wrong: number; positive: number; missed: number; accuracy: number | null; missRate: number | null; examples: Label[] }
+const { datasetId, setDatasetId } = useCurrentDataset()
+const { data: datasets } = useDatasets()
+const cards = ref<ProblemCard[]>([])
+const labels = ref<Label[]>([])
+const quality = ref<Quality | null>(null)
+const total = ref(0)
+const page = ref(1)
+const choices = ref<Record<string, string>>({})
+const busy = ref(false)
+const pages = computed(() => Math.max(1, Math.ceil(total.value / 20)))
+const nameOf = (id: number | null) => cards.value.find((card) => Number(card.id) === id)?.title ?? (id ? `问题 #${id}` : '暂不归类')
+
+async function reload() {
+  if (!datasetId.value) return
+  const id = datasetId.value
+  const [cardRows, list, metrics] = await Promise.all([
+    listProblems(id),
+    get<{ items: Label[]; total: number }>(`/datasets/${id}/classification-labels`, { page: page.value }),
+    get<Quality>(`/datasets/${id}/classification-quality`),
+  ])
+  if (id !== datasetId.value) return
+  cards.value = cardRows; labels.value = list.items; total.value = list.total; quality.value = metrics
+  choices.value = Object.fromEntries(labels.value.map((row) => [row.id, row.reviewedAt ? String(row.goldProblemId ?? '') : String(row.predictedProblemId ?? '')]))
+}
+watch(datasetId, () => { page.value = 1; void reload() }, { immediate: true })
+watch(page, () => { void reload() })
+
+async function sample() {
+  busy.value = true
+  try {
+    const result = await post<{ sampled: number }>(`/datasets/${datasetId.value}/classification-labels/sample`, {})
+    toast.success(`新增 ${result.sampled} 条待标注样本`)
+    await reload()
+  } catch (error) { toast.error(error instanceof Error ? error.message : '抽样失败') }
+  finally { busy.value = false }
+}
+async function save(row: Label) {
+  busy.value = true
+  try {
+    await patch(`/datasets/${datasetId.value}/classification-labels/${row.id}`, { goldProblemId: choices.value[row.id] || null })
+    await reload()
+    toast.success('标注已保存')
+  } catch (error) { toast.error(error instanceof Error ? error.message : '保存失败') }
+  finally { busy.value = false }
+}
+</script>
+
+<template>
+  <div class="mx-auto max-w-6xl space-y-5 px-6 py-8">
+    <PageHeader title="归类质量评估" desc="抽取反馈并人工确认正确的问题归属；只用已标注样本计算指标。">
+      <template #extra><DatasetPicker :datasets="datasets" :dataset-id="datasetId" :on-change="setDatasetId" :show-count="false" /></template>
+    </PageHeader>
+    <template v-if="datasetId">
+      <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-xs text-ink-400">预测结果在抽样时固定；后续手动移入评论不会改写评估记录。</p><Button :disabled="busy" @click="sample">抽取最多 150 条样本</Button></div>
+      <div class="grid gap-3 sm:grid-cols-3">
+        <Card class="p-4"><div class="text-xs text-ink-400">已标注</div><div class="mt-2 text-2xl font-semibold text-ink-100">{{ quality?.labeled ?? 0 }}</div></Card>
+        <Card class="p-4"><div class="text-xs text-ink-400">准确率</div><div class="mt-2 text-2xl font-semibold text-ink-100">{{ quality?.accuracy == null ? '样本不足' : `${Math.round(quality.accuracy * 100)}%` }}</div></Card>
+        <Card class="p-4"><div class="text-xs text-ink-400">漏归类率</div><div class="mt-2 text-2xl font-semibold text-ink-100">{{ quality?.missRate == null ? '样本不足' : `${Math.round(quality.missRate * 100)}%` }}</div></Card>
+      </div>
+      <Card class="p-5"><h2 class="mb-2 text-sm font-medium text-ink-100">待核对反馈 · {{ total }} 条样本</h2>
+        <div v-for="row in labels" :key="row.id" class="border-b border-ink-800 py-4 last:border-0">
+          <p class="text-sm text-ink-200">{{ row.content }}</p><div class="mt-2 text-xs text-ink-500">系统预测：{{ nameOf(row.predictedProblemId) }} · {{ row.reviewedAt ? '已标注' : '待标注' }}</div>
+          <div class="mt-3 flex flex-wrap items-center gap-2"><Select v-model="choices[row.id]" class="max-w-xs"><option value="">暂不归类</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></Select><Button size="sm" :disabled="busy" @click="save(row)">确认正确归属</Button></div>
+        </div>
+        <div class="mt-4 flex items-center gap-3 text-xs text-ink-400">第 {{ page }} / {{ pages }} 页<Button size="sm" :disabled="page <= 1" @click="page--">上一页</Button><Button size="sm" :disabled="page >= pages" @click="page++">下一页</Button></div>
+      </Card>
+      <Card v-if="quality?.examples.length" class="p-5"><h2 class="text-sm font-medium text-ink-100">误判样例（{{ quality.wrong }}）</h2><div v-for="item in quality.examples" :key="item.commentId" class="mt-3 border-t border-ink-800 pt-3 text-xs text-ink-300">{{ item.content }}<div class="mt-1 text-ink-500">预测：{{ nameOf(item.predictedProblemId) }} → 人工：{{ nameOf(item.goldProblemId) }}</div></div></Card>
+    </template>
+  </div>
+</template>

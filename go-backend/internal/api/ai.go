@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"insightscope/go-backend/internal/ai"
+	"insightscope/go-backend/internal/data"
 )
 
 type chatMessage struct {
@@ -17,6 +19,7 @@ type chatMessage struct {
 	Content string `json:"content"`
 }
 type chatInput struct {
+	DatasetID   string        `json:"datasetId"`
 	BaseURL     string        `json:"baseUrl"`
 	APIKey      string        `json:"apiKey"`
 	Model       string        `json:"model"`
@@ -30,6 +33,21 @@ func (s Server) streamAI(c *gin.Context) {
 	if c.ShouldBindJSON(&input) != nil || len(strings.TrimSpace(input.BaseURL)) > 2048 || len(strings.TrimSpace(input.APIKey)) > 1024 || len(strings.TrimSpace(input.Model)) > 128 || len(input.Messages) < 1 || len(input.Messages) > 50 {
 		c.JSON(400, gin.H{"error": "参数校验失败"})
 		return
+	}
+	if s.AuthEnabled {
+		id, err := strconv.ParseUint(input.DatasetID, 10, 64)
+		if err != nil || id == 0 {
+			c.JSON(400, gin.H{"error": "必须指定评论集"})
+			return
+		}
+		if s.permissionDenied(c, input.DatasetID, permReports) {
+			return
+		}
+		var dataset data.Dataset
+		if s.DB.WithContext(c).Select("id").First(&dataset, id).Error != nil {
+			c.JSON(404, gin.H{"error": "评论集不存在"})
+			return
+		}
 	}
 	input.APIKey = strings.Join(strings.Fields(input.APIKey), "")
 	input.Model = strings.TrimSpace(input.Model)

@@ -12,22 +12,30 @@
 import {
   Bell,
   BrainCircuit,
+  CheckCheck,
   Database,
   FileText,
   Gauge,
+  Layers3,
+  LogOut,
   MessageSquare,
   Moon,
   Radar,
   Settings,
   Sun,
   Upload,
+  Users,
 } from 'lucide-vue-next'
 import { motion } from 'motion-v'
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { http } from '@/api/client'
+import { useDatasets } from '@/composables/useData'
 import { useTheme } from '@/composables/useTheme'
 import IslandItem from '@/layouts/IslandItem.vue'
+import { clearSession, getCurrentUser, SESSION_CHANGED_EVENT, UNAUTHORIZED_EVENT } from '@/lib/auth'
+import { disconnectSocket, getSocket } from '@/lib/socket'
 
 interface NavItem {
   to: string
@@ -36,22 +44,54 @@ interface NavItem {
   mobile?: boolean
 }
 
-// 前三项属于「数据」分组（SiteLayout 里 nav.slice(0, 3)），其余归「洞察」；
+// 前四项属于「数据」分组（SiteLayout 里 nav.slice(0, 4)），其余归「洞察」；
 // 评论浏览紧跟「导入数据」，同属数据链路（导入 → 浏览/检索 → 监控）。
 const nav: NavItem[] = [
+  { to: '/problems', label: '问题处理', icon: Layers3, mobile: true },
   { to: '/datasets', label: '数据集', icon: Database, mobile: true },
   { to: '/import', label: '导入数据', icon: Upload },
-  { to: '/comments', label: '评论浏览', icon: MessageSquare, mobile: true },
+  { to: '/comments', label: '评论浏览', icon: MessageSquare },
   { to: '/dashboard', label: '监控台', icon: Gauge, mobile: true },
-  { to: '/analysis', label: '智能分析', icon: BrainCircuit, mobile: true },
+  { to: '/analysis', label: '智能分析', icon: BrainCircuit },
   { to: '/reports', label: '舆情报告', icon: FileText },
-  { to: '/alerts', label: '告警中心', icon: Bell, mobile: true },
+  { to: '/alerts', label: '告警中心', icon: Bell },
 ]
 
 const route = useRoute()
+const { data: datasets } = useDatasets()
 const { theme, toggleTheme } = useTheme()
+const currentUser = ref(getCurrentUser())
+const syncUser = () => {
+  currentUser.value = getCurrentUser()
+}
+onMounted(() => {
+  window.addEventListener(SESSION_CHANGED_EVENT, syncUser)
+  if (currentUser.value) getSocket()
+})
+onUnmounted(() => window.removeEventListener(SESSION_CHANGED_EVENT, syncUser))
+const logout = async () => {
+  try {
+    await http.post('/auth/logout')
+  } catch {
+    /* Server may already have expired the session. */
+  }
+  disconnectSocket()
+  clearSession()
+  window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+}
 
 const mobileNav = computed(() => nav.filter((n) => n.mobile))
+const insightNav = nav.slice(4)
+const dataNav = computed(() =>
+  nav
+    .slice(0, 4)
+    .filter(
+      (item) =>
+        item.to !== '/import' ||
+        currentUser.value?.role === 'admin' ||
+        datasets.value?.some((dataset) => dataset.permissions?.includes('append_import')),
+    ),
+)
 const isActive = (to: string) => route.path === to
 </script>
 
@@ -59,9 +99,9 @@ const isActive = (to: string) => route.path === to
   <div class="min-h-[100dvh]">
     <!-- 桌面悬浮岛（lg 以上） -->
     <nav
-      class="island-glass fixed left-6 top-1/2 z-50 hidden w-56 -translate-y-1/2 rounded-3xl py-5 lg:block"
+      class="desktop-nav island-glass fixed left-6 top-1/2 z-50 hidden max-h-[calc(100dvh-2.5rem)] w-56 -translate-y-1/2 flex-col overflow-hidden rounded-3xl py-3 lg:flex"
     >
-      <div class="mb-3 flex items-center gap-3 border-b border-ink-800/80 px-4 pb-4">
+      <div class="nav-brand flex shrink-0 items-center gap-3 border-b border-ink-800/80 px-4 pb-3">
         <span
           class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-accent-400 to-accent-600 text-accent-950 shadow-[0_4px_14px_-4px_rgba(245,158,11,0.55)]"
         >
@@ -73,43 +113,66 @@ const isActive = (to: string) => route.path === to
         </div>
       </div>
 
-      <div
-        class="px-2.5 pb-1.5 pt-2 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-500"
-      >
-        数据
-      </div>
-      <div class="space-y-1 px-2.5">
-        <IslandItem
-          v-for="item in nav.slice(0, 3)"
-          :key="item.to"
-          :to="item.to"
-          :label="item.label"
-          :icon="item.icon"
-          :active="isActive(item.to)"
-        />
+      <div class="nav-groups flex flex-col gap-2">
+        <div class="nav-section">
+          <div
+            class="nav-group-title px-2.5 pb-1.5 pt-2 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-500"
+          >
+            数据
+          </div>
+          <div class="nav-list flex flex-col gap-2 px-2.5">
+            <IslandItem
+              v-for="item in dataNav"
+              :key="item.to"
+              :to="item.to"
+              :label="item.label"
+              :icon="item.icon"
+              :active="isActive(item.to)"
+            />
+          </div>
+        </div>
+
+        <div class="nav-section">
+          <div
+            class="nav-group-title px-2.5 pb-1.5 pt-2 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-500"
+          >
+            洞察
+          </div>
+          <div class="nav-list flex flex-col gap-2 px-2.5">
+            <IslandItem
+              v-for="item in insightNav"
+              :key="item.to"
+              :to="item.to"
+              :label="item.label"
+              :icon="item.icon"
+              :active="isActive(item.to)"
+            />
+          </div>
+        </div>
       </div>
 
-      <div
-        class="px-2.5 pb-1.5 pt-2 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-500"
-      >
-        洞察
-      </div>
-      <div class="space-y-1 px-2.5">
+      <div class="nav-footer shrink-0 border-t border-ink-800/80 px-2.5 pt-2">
+        <div class="nav-footer-label mb-1 flex items-center justify-between gap-2 px-3.5 text-[11px] text-ink-500">
+          <span>管理</span><span class="truncate">{{ currentUser?.displayName }}</span>
+        </div>
         <IslandItem
-          v-for="item in nav.slice(3)"
-          :key="item.to"
-          :to="item.to"
-          :label="item.label"
-          :icon="item.icon"
-          :active="isActive(item.to)"
+          v-if="currentUser?.role === 'admin'"
+          to="/quality"
+          label="归类评估"
+          :icon="CheckCheck"
+          :active="isActive('/quality')"
         />
-      </div>
-
-      <div class="mt-4 border-t border-ink-800/80 px-2.5 pt-3">
+        <IslandItem
+          v-if="currentUser?.role === 'admin'"
+          to="/users"
+          label="成员管理"
+          :icon="Users"
+          :active="isActive('/users')"
+        />
         <div class="flex items-center gap-1.5">
           <RouterLink to="/settings" class="flex-1">
             <span
-              class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-all duration-150"
+              class="nav-settings flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-all duration-150"
               :class="
                 isActive('/settings')
                   ? 'bg-accent-500/12 font-medium text-accent-300'
@@ -129,6 +192,12 @@ const isActive = (to: string) => route.path === to
             <Moon v-else :size="15" />
           </button>
         </div>
+        <button
+          class="nav-logout mt-2 flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-sm text-ink-400 hover:bg-ink-800/60 hover:text-ink-200"
+          @click="logout"
+        >
+          <LogOut :size="17" />退出登录
+        </button>
       </div>
     </nav>
 
@@ -157,7 +226,7 @@ const isActive = (to: string) => route.path === to
     </nav>
 
     <!-- 内容区（路由切换淡入，key=当前路径，对应 React 版 key={pathname}） -->
-    <main class="px-4 pb-24 pt-2 sm:px-6 lg:pl-28 lg:pb-6">
+    <main class="px-4 pb-24 pt-2 sm:px-6 lg:pl-72 lg:pb-6">
       <motion.div
         :key="route.path"
         :initial="{ opacity: 0, y: 8 }"
@@ -169,3 +238,64 @@ const isActive = (to: string) => route.path === to
     </main>
   </div>
 </template>
+
+<style scoped>
+@media (min-width: 1024px) and (max-height: 850px) {
+  .nav-list {
+    gap: 0.125rem;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 720px) {
+  .desktop-nav {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+
+  .nav-brand {
+    padding-bottom: 0.5rem;
+  }
+
+  .nav-group-title {
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+  }
+
+  .desktop-nav :deep(.nav-item > span),
+  .nav-settings,
+  .nav-logout {
+    padding-top: 0.375rem;
+    padding-bottom: 0.375rem;
+  }
+
+  .nav-footer {
+    padding-top: 0.25rem;
+  }
+
+  .nav-footer-label {
+    margin-bottom: 0;
+  }
+
+  .nav-logout {
+    margin-top: 0.125rem;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 560px) {
+  .nav-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nav-list :deep(.nav-item > span) {
+    justify-content: center;
+    padding-right: 0.25rem;
+    padding-left: 0.25rem;
+  }
+
+  .nav-list :deep(.nav-icon) {
+    display: none;
+  }
+}
+
+</style>

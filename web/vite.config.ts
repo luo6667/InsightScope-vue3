@@ -12,7 +12,7 @@ import { defineConfig, loadEnv } from 'vite';
  *
  * 与 Next 时期对应的三件事：
  * 1. rewrites('/api/:path*' → API_TARGET)  → server.proxy（同样只在 dev 生效，生产由 nginx 分发）；
- * 2. socket.io 不走代理（WebSocket 直连后端），前端用 VITE_SOCKET_URL 直连 5176；
+ * 2. socket.io 走同源 WebSocket 代理，避免 localhost/127.0.0.1 的 Cookie 主机名不一致；
  * 3. Element Plus 按需引入（决策①B：EP 只用于复杂交互组件）。
  */
 export default defineConfig(({ mode }) => {
@@ -48,6 +48,11 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: apiTarget,
           changeOrigin: true,
+        },
+        '/socket.io': {
+          target: apiTarget,
+          changeOrigin: true,
+          ws: true,
         },
       },
     },

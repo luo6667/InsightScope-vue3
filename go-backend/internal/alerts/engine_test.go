@@ -25,9 +25,11 @@ func TestVolumeRuleCreatesAlertOnlyOutsideCooldown(t *testing.T) {
 	mock.ExpectQuery("SELECT .* FROM `alert_rules`").WillReturnRows(sqlmock.NewRows([]string{"id", "datasetId", "type", "threshold", "windowMin", "enabled"}).AddRow(1, "8", "volume", 2, 10, true))
 	mock.ExpectQuery("SELECT .* FROM `comments`").WillReturnRows(sqlmock.NewRows([]string{"id", "sentiment"}))
 	mock.ExpectQuery("SELECT count.* FROM `comments`").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
+	mock.ExpectQuery("SELECT .* FROM `comments`").WillReturnRows(sqlmock.NewRows([]string{"id", "sentiment"}).AddRow(99, "neu"))
 	mock.ExpectQuery("SELECT count.* FROM `alerts`").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO `alerts`").WillReturnResult(sqlmock.NewResult(71, 1))
+	mock.ExpectExec("INSERT INTO `alert_evidence`").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	if err := (Engine{DB: db}).Check(context.Background(), "8", nil); err != nil {
 		t.Fatal(err)

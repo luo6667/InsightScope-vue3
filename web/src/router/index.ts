@@ -6,7 +6,7 @@ import { createRouter, createWebHistory } from 'vue-router'
  * 对应关系（旧 app/(site)/<name>/page.tsx 只是 200B 的薄壳，真正内容在 src/views/*.tsx）：
  *   /datasets  → views/DatasetsView.vue
  *   /import    → views/ImportView.vue
- *   /comments  → views/CommentsView.vue（评论浏览：无限滚动 + 虚拟滚动）
+ *   /comments  → views/CommentsView.vue（评论浏览：服务端分页 + 虚拟滚动）
  *   /dashboard → views/DashboardView.vue
  *   /analysis  → views/AnalysisView.vue
  *   /reports   → views/ReportsView.vue
@@ -20,7 +20,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', redirect: '/datasets' },
+    { path: '/', redirect: '/problems' },
     {
       path: '/datasets',
       name: 'datasets',
@@ -38,6 +38,18 @@ const router = createRouter({
       name: 'comments',
       component: () => import('@/views/CommentsView.vue'),
       meta: { title: '评论浏览' },
+    },
+    {
+      path: '/problems',
+      name: 'problems',
+      component: () => import('@/views/ProblemsView.vue'),
+      meta: { title: '问题处理' },
+    },
+    {
+      path: '/quality',
+      name: 'quality',
+      component: () => import('@/views/QualityView.vue'),
+      meta: { title: '归类评估' },
     },
     {
       path: '/dashboard',
@@ -68,6 +80,12 @@ const router = createRouter({
       name: 'settings',
       component: () => import('@/views/SettingsView.vue'),
       meta: { title: '设置' },
+    },
+    {
+      path: '/users',
+      name: 'users',
+      component: () => import('@/views/UsersView.vue'),
+      meta: { title: '成员管理' },
     },
     {
       path: '/:pathMatch(.*)*',

@@ -8,21 +8,27 @@
  *   页面 catch 到的都是纯字符串消息。
  * 业务接口通过 get / post / patch / del 四个函数发出（见 api.ts）。
  */
-import axios from 'axios'
+import axios, { type InternalAxiosRequestConfig } from 'axios'
 
-import { getAccessToken, notifyUnauthorized } from '../lib/auth'
+import { getCSRFToken, getSessionEpoch, notifyUnauthorized } from '../lib/auth'
 import { API_BASE } from '../lib/env'
 
 export const http = axios.create({
   // 生产部署到独立 API 域名时用 VITE_API_BASE 覆盖（见 lib/env.ts）
   baseURL: API_BASE,
   timeout: 30000,
+  withCredentials: true,
 })
+
+const requestEpoch = new WeakMap<InternalAxiosRequestConfig, number>()
 
 // 请求拦截：携带访问口令（后端未启用认证时多余的头无害）
 http.interceptors.request.use((config) => {
-  const token = getAccessToken()
-  if (token) config.headers.Authorization = `Bearer ${token}`
+  requestEpoch.set(config, getSessionEpoch())
+  const token = getCSRFToken()
+  if (token && config.method && !['get', 'head', 'options'].includes(config.method.toLowerCase())) {
+    config.headers['X-CSRF-Token'] = token
+  }
   return config
 })
 
@@ -30,7 +36,8 @@ http.interceptors.response.use(
   (res) => res,
   (err) => {
     // 401 = 访问口令缺失/错误：通知全局弹出口令输入
-    if (err.response?.status === 401) notifyUnauthorized()
+    if (err.response?.status === 401 && requestEpoch.get(err.config) === getSessionEpoch()) notifyUnauthorized()
+    if (err.response?.status === 403) window.dispatchEvent(new Event('insight:permissions-changed'))
     const msg =
       err.response?.data?.error ??
       (err.code === 'ECONNABORTED' ? '请求超时' : (err.message ?? '网络错误'))

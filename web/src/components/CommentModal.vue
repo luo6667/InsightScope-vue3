@@ -12,11 +12,12 @@
  */
 import { Check, Pencil, X } from 'lucide-vue-next'
 import { AnimatePresence, motion } from 'motion-v'
-import { onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 
 import { updateComment } from '@/api/api'
 import type { CommentRow, Sentiment } from '@/api/types'
 import { Badge, Button, Input } from '@/components/ui'
+import { useDatasets } from '@/composables/useData'
 import { errMsg } from '@/lib/errors'
 import { formatTime } from '@/lib/format'
 
@@ -26,6 +27,8 @@ const props = defineProps<{
   onClose: () => void
   onSaved: () => void
 }>()
+const { data: datasets } = useDatasets()
+const canEdit = computed(() => datasets.value?.find((row) => row.id === props.datasetId)?.permissions?.includes('edit_comments') ?? false)
 
 const sentimentOptions = [
   {
@@ -134,12 +137,20 @@ const save = async () => {
             <span>{{ props.comment.platform }}</span>
             <span class="ml-auto tabular-nums">{{ formatTime(props.comment.timestamp) }}</span>
           </div>
+          <a
+            v-if="props.comment.sourceUrl"
+            :href="props.comment.sourceUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="mt-2 inline-block text-xs text-accent-400 underline"
+            >查看外部原文</a
+          >
           <div v-if="props.comment.keywords.length > 0" class="mt-2 flex flex-wrap gap-1">
             <Badge v-for="k in props.comment.keywords" :key="k">{{ k }}</Badge>
           </div>
         </div>
 
-        <div class="mt-4">
+        <div v-if="canEdit" class="mt-4">
           <div class="mb-1.5 text-[13px] font-medium text-ink-300">手动修正情感</div>
           <div class="flex gap-2">
             <button
@@ -158,7 +169,7 @@ const save = async () => {
           </div>
         </div>
 
-        <div class="mt-4">
+        <div v-if="canEdit" class="mt-4">
           <div class="mb-1.5 text-[13px] font-medium text-ink-300">主题（顿号分隔）</div>
           <Input v-model="topicsText" placeholder="如：闪退、性能" />
         </div>
@@ -167,7 +178,7 @@ const save = async () => {
 
         <div class="mt-5 flex justify-end gap-2">
           <Button variant="ghost" @click="props.onClose">取消</Button>
-          <Button variant="primary" :disabled="saving" @click="save">
+          <Button v-if="canEdit" variant="primary" :disabled="saving" @click="save">
             <Check v-if="saved" :size="14" />
             {{ saved ? '已保存' : '保存修正' }}
           </Button>

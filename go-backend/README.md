@@ -1,6 +1,8 @@
 # Go 后端运行说明
 
-Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统计缓存、实时广播、模拟状态和限流。Vue 的接口路径与 Socket.IO 客户端保持原样。API、Worker、Scheduler 是三个独立进程；Vue 仍用 Node.js 运行 Vite。迁移和验证详情见 [验证记录](VERIFICATION.md)。
+Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统计缓存、实时广播、模拟状态和限流。API、Worker、Scheduler 是三个独立进程；Vue 仍用 Node.js 运行 Vite。个人登录会话替代原先的全局访问口令。迁移和验证详情见 [验证记录](VERIFICATION.md)。
+
+成员权限按评论集配置。管理员在「成员管理」为处理人员勾选查看、编辑评论、处理问题、追加导入、运行分析、管理告警和生成报告。操作权限必须附带查看权限；新建和现有处理人员初始均无授权。手动启动 API 前先执行 `go run ./cmd/migrate`，新增的 `dataset_permissions` 表及导入预检绑定字段由增量迁移创建，旧评论和账号数据不会重建。
 
 当前接口：
 
@@ -8,16 +10,34 @@ Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统�
 | --- | --- |
 | `GET /healthz` | 检查 MySQL 连通性 |
 | `GET /readyz` | 检查 MySQL 与 Redis 连通性；任一不可用返回 503 |
-| `GET /api/auth/status` | 返回访问口令是否启用 |
+| `GET /api/auth/status` | 返回账号登录和首次初始化状态 |
+| `POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout` | 登录、恢复会话、退出 |
+| `GET/POST/PATCH /api/users[/:userId]` | 成员列表、管理员创建和停用账号 |
 | `GET /api/datasets` | 返回数据集列表和评论计数 |
 | `POST /api/datasets` | 创建内置场景、导入评论或创建定时抓取数据集 |
 | `GET /api/scenarios` | 返回三个内置场景的名称、说明和评论数量 |
 | `GET /api/datasets/:id` | 返回数据集详情和评论计数 |
 | `DELETE /api/datasets/:id` | 在事务中删除数据集及关联的评论、分析任务和告警记录 |
 | `GET /api/datasets/:id/comments` | 评论分页、时间、情感、主题及文字筛选 |
+| `GET /api/datasets/:id/comments/:cid` | 查询一条评论及来源链接，供问题与报告引用跳转 |
+| `POST /api/datasets/import-batches` | 创建导入产品并保存首批评论 |
+| `GET/POST /api/datasets/:id/import-batches` | 查看导入批次或向同一产品追加评论 |
+| `POST /api/import-previews`、`POST /api/import-jobs` | 字段映射预检并创建 5 万行以内的异步导入任务 |
+| `GET/POST /api/import-jobs/:jobId[/cancel\|/retry]` | 查询、取消、重试导入任务 |
+| `GET /api/datasets/:id/import-jobs` | 最近导入任务 |
+| `GET/POST /api/datasets/:id/problems` | 查询或新建问题卡片 |
+| `POST /api/datasets/:id/problems/organize` | 按主题、规则和相似文本整理未归类评论 |
+| `GET /api/datasets/:id/problems/unassigned` | 分页查看未归类评论 |
+| `GET/PATCH /api/datasets/:id/problems/:problemId` | 问题详情、评论和变更记录；更新状态、负责人、截止时间、实际生效时间与备注 |
+| `GET /api/datasets/:id/problems/:problemId/trend` | 解决前后 7 天相关反馈趋势 |
+| `POST /api/datasets/:id/problems/:problemId/recurrence/dismiss` | 人工排除疑似复发并记录依据 |
+| `GET/POST/PATCH /api/datasets/:id/classification-labels`、`GET /api/datasets/:id/classification-quality` | 人工抽样标注与归类质量评估 |
+| `POST/DELETE /api/datasets/:id/problems/:problemId/comments[/:commentId]` | 手动归入或移出评论 |
+| `GET/POST /api/datasets/:id/problem-reports` | 生成并查看问题处理报告的指标与引用快照 |
 | `PATCH /api/datasets/:id/comments/:cid` | 人工修正评论情感与主题 |
 | `GET /api/datasets/:id/export` | 按列表筛选条件导出完整 CSV 或 JSON |
 | `GET /api/datasets/:id/stats` | 情感、主题、趋势和关键词统计 |
+| `GET/POST/DELETE /api/datasets/:id/reports[/:reportId]` | AI 周报历史保存在 MySQL；按数据集查询、保存、删除 |
 | `GET /api/datasets/:id/analysis` | 返回数据集最新分析任务，尚无任务时返回 `null` |
 | `POST /api/datasets/:id/analysis` | 加密保存用户配置并投递分析任务 |
 | `POST /api/datasets/:id/analysis/pause` | 暂停运行中任务 |
@@ -35,8 +55,13 @@ Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统�
 | `PATCH /api/alerts/rules/:id` | 修改告警规则 |
 | `DELETE /api/alerts/rules/:id` | 删除告警规则 |
 | `GET /api/alerts` | 返回告警列表，可按数据集筛选并设置 `limit`、`skip` |
+| `GET /api/alerts/:id/context` | 查询告警触发评论和关联的问题卡片 |
 | `PATCH /api/alerts/:id/ack` | 确认告警 |
 | `POST /api/ai` | 使用用户配置的模型转发 SSE 流式报告 |
+
+CSV 批次导入可在同一 `imported` 数据集上反复执行：优先按 `sourceId` 去重，否则按评论内容、作者和平台生成去重键。空内容、非法来源链接或时间、超长字段作为无效行记入批次，不中断其他有效行。自动整理只提供候选分组；对于有情感标签的评论，新建卡片还需出现投诉线索，避免把重复短好评直接建成问题。人工可移入和移出评论；手动修改卡片标题后，后续批次仍按保存的分组键归入原卡片。问题处理报告不调用 AI，保存生成时的处理指标、负责人、截止时间、最近处理历史、每张卡片最多 3 条评论引用及外部来源链接。告警记录触发时的评论 ID，历史告警没有该记录时显示触发时间附近的样本并明确标注。
+
+异步导入的 CSV 暂存在 `IMPORT_STAGING_DIR`，API 与 Worker 必须能访问同一路径。成功任务会立即删除暂存文件；失败或取消的任务保留文件供重试，7 天后在 API 启动或再次上传时清理。未确认的预检文件 24 小时后清理；批次统计和任务记录仍保留在 MySQL。
 
 ## 本地启动（PowerShell）
 
@@ -46,19 +71,33 @@ Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统�
 .\start.cmd
 ```
 
+首次运行还要在 `go-backend` 目录交互创建管理员（密码不会回显）：
+
+```powershell
+go run ./cmd/create-admin
+```
+
+管理员登录后可在「成员管理」创建处理人员。旧 `ACCESS_TOKEN` 不再授权实际运行的 API；已有数据和旧问题记录保留，旧记录的操作者显示为“历史操作”。
+
+完整合成售后案例在 [`demo-data/after-sales`](demo-data/after-sales/README.md)，运行 `go run ./cmd/seed-demo -seed` 可写入 MySQL。CSV、处理时间线和改善幅度都明确标注为合成演示；不要将其表述为真实业务成效。真实中文评论来自 [OpenModels/Chinese-Herbal-Medicine-Sentiment](https://huggingface.co/datasets/OpenModels/Chinese-Herbal-Medicine-Sentiment)（数据卡标注 MIT 许可）：在 `go-backend` 目录运行 `python scripts/prepare_public_case.py`，默认通过官方分页接口导出 1,500 条**多商品样本**到 `.local/public-case-sample.csv`，不需额外 Python 包。脚本还会生成同名 JSON，记录来源和标签分布；原始评论不提交到仓库。每条 CSV 的 `sourceUrl` 指向公开数据集 API 中对应的一行，可核对导出原文；公开数据集没有原电商平台的评论直达链接。默认样本混合多个商品，自动卡片必须人工核对，不适合宣称某一个商品的业务结论。需要单个商品案例时可运行 `python scripts/prepare_public_case.py --single-product`，但需先安装 Python `datasets` 包并下载全量数据。来源数据的情感标签来自原平台评价分类，不能作为本项目模型准确率的独立真值。
+
 从项目根目录运行则使用 `.\go-backend\start.cmd`。脚本会编译 Go 程序、执行可重复的增量迁移，并在后台启动 API、Worker、Scheduler。首次运行会在被 Git 忽略的 `go-backend/.local/analysis.key` 中生成密钥，之后复用同一密钥；不要删除该文件，否则未完成分析任务无法解密。日志保存在 `.local/logs/`。启动成功会显示 `Go backend is ready at http://localhost:5176`。再次运行会提示服务已启动。
+
+在 `go-backend` 目录手动执行 `go run ./cmd/api` 或 `go run ./cmd/worker` 时，本地开发模式也会读取同一份 `.local/analysis.key`。生产模式仍须显式设置 `ANALYSIS_ENCRYPTION_KEY`。没有密钥文件时先运行 `start.cmd`，不要为已有分析任务另生成不同密钥。
 
 ```powershell
 .\stop.cmd
 ```
 
-其他连接参数可通过当前终端环境变量覆盖，名称见 [.env.example](.env.example)；模板不会自动加载。首次用于其他现有数据库前先备份数据库，脚本中的迁移只新增 `schema_migrations`、`analysis_job_secrets` 和 `dataset_versions`。前端仍在 `web/` 运行 `npm install`、`npm run dev`，访问 `http://localhost:3000`。Vite 和 Socket.IO 默认连接 `http://localhost:5176`。`GET /healthz` 检查 MySQL，`GET /readyz` 同时检查 MySQL 和 Redis。
+其他连接参数可通过当前终端环境变量覆盖，名称见 [.env.example](.env.example)；模板不会自动加载。首次用于其他现有数据库前先备份数据库，脚本中的迁移创建新表、添加问题分组键列并回填旧导入评论的来源记录，不清空或重建旧表。前端仍在 `web/` 运行 `npm install`、`npm run dev`，访问 `http://localhost:3000`。Vite 将同源的 `/api` 与 `/socket.io` 转发到默认 `http://localhost:5176`，可通过 `API_TARGET` 修改后端目标。`GET /healthz` 检查 MySQL，`GET /readyz` 同时检查 MySQL 和 Redis。
 
-`NODE_ENV=production` 或 `GO_ENV=production` 时，API 会拒绝默认 MySQL 密码、缺少 CORS 来源、关闭限流或短于 16 位的访问口令；与原 Node 的生产配置门槛一致。
+`NODE_ENV=production` 或 `GO_ENV=production` 时，API 会拒绝默认 MySQL 密码、缺少 CORS 来源或关闭限流。登录会话放在 HttpOnly Cookie 中；跨来源请求只允许 `CORS_ORIGIN` 列出的地址。
 
-新增的版本化数据库变更通过 `go run ./cmd/migrate` 手动执行。目前创建 `schema_migrations`、`analysis_job_secrets` 与 `dataset_versions`，不会清空或重建旧数据；执行前仍应备份现有 MySQL。`dataset_versions` 在评论写入、编辑、分析写回或重置的同一事务内推进，统计缓存键同时包含数据版本及完整查询条件；Redis 故障时统计从 MySQL 计算。后台分析加密主密钥仅由服务端环境变量 `ANALYSIS_ENCRYPTION_KEY` 提供，不能写入前端环境变量或提交到 Git。分析任务投递到 Asynq 队列时只放任务 ID，凭据不进入 Redis。
+新增的版本化数据库变更通过 `go run ./cmd/migrate` 手动执行。当前功能使用 `dataset_reports`、`import_batches`、`comment_origins`、`problem_cards`、`problem_comment_links`、`problem_events`、`problem_reports` 和 `alert_evidence`；旧表保留，执行前仍应备份现有 MySQL。`dataset_versions` 在评论写入、编辑、分析写回或重置的同一事务内推进，统计缓存键同时包含数据版本及完整查询条件；Redis 故障时统计从 MySQL 计算。后台分析加密主密钥仅由服务端环境变量 `ANALYSIS_ENCRYPTION_KEY` 提供，不能写入前端环境变量或提交到 Git。分析任务投递到 Asynq 队列时只放任务 ID，凭据不进入 Redis。
 
-Socket.IO 采用 [zishang520/socket.io](https://github.com/zishang520/socket.io) 的 Go 服务端，沿用前端已有的 `socket.io-client 4.x`、`auth.token`、`join-dataset` / `leave-dataset` 和数据集房间。`internal/realtime` 中的本地互通测试使用前端安装的 Node 客户端验证鉴权、加入与离开房间；运行该测试前需在 `web/` 安装依赖。`CORS_ORIGIN` 可配置逗号分隔的允许来源，默认是两个本地开发地址。API 已订阅 Redis 实时事件频道并转发到数据集房间，后台分析 Worker 和抓取流程会发布进度及状态事件。
+`POST /api/datasets/:id/reports` 为原 AI 周报提供幂等 `sourceKey`，前端首次打开报告页会把已有浏览器历史迁入数据库。
+
+Socket.IO 采用 [zishang520/socket.io](https://github.com/zishang520/socket.io) 的 Go 服务端，保留 `join-dataset` / `leave-dataset` 和数据集房间；新连接通过个人会话 Cookie 鉴权。`internal/realtime` 中的旧客户端互通测试仍覆盖原协议。`CORS_ORIGIN` 可配置逗号分隔的允许来源。API 已订阅 Redis 实时事件频道并转发到数据集房间，后台分析 Worker 和抓取流程会发布进度及状态事件。
 
 Scheduler 每分钟投递到期的抓取任务，并从 MySQL 补投 Redis 中丢失的未完成分析任务。补投使用固定 Asynq 任务 ID，已有任务不会重复入队。
 

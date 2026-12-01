@@ -18,8 +18,13 @@ func corsOrigins(origins []string) gin.HandlerFunc {
 		origin := c.GetHeader("Origin")
 		if origin != "" {
 			c.Header("Vary", "Origin")
+			if !allowed[origin] {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "来源不被允许"})
+				return
+			}
 			if allowed[origin] {
 				c.Header("Access-Control-Allow-Origin", origin)
+				c.Header("Access-Control-Allow-Credentials", "true")
 				if c.Request.Method == http.MethodOptions {
 					c.Header("Access-Control-Allow-Methods", "GET,HEAD,PUT,PATCH,POST,DELETE")
 					if headers := c.GetHeader("Access-Control-Request-Headers"); headers != "" {
