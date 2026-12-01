@@ -14,7 +14,7 @@ import vueParser from 'vue-eslint-parser';
  */
 export default tseslint.config(
   {
-    ignores: ['dist', 'node_modules', 'src/types/auto-imports.d.ts', 'src/types/components.d.ts'],
+    ignores: ['dist', 'node_modules', 'test-results', 'playwright-report', 'src/types/auto-imports.d.ts', 'src/types/components.d.ts'],
   },
 
   // 基础 JS/TS 规则

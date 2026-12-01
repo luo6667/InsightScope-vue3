@@ -1,6 +1,8 @@
 # 依赖
 node_modules/
 web/.npm-cache/
+web/test-results/
+web/playwright-report/
 
 # 构建产物
 dist/
