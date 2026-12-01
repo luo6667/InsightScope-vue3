@@ -138,9 +138,11 @@ test('measures batched AI analysis with controlled responses', async ({ page }) 
 test('dashboard loads the deferred charts', async ({ page }) => {
   await page.route('**/api/datasets/7/stats**', (route) => route.fulfill({ json: { total: 2, analyzed: 2, sentiment: { pos: 1, neu: 0, neg: 1 }, topics: [{ name: '物流', count: 1 }], keywords: [], trend: [] } }))
   await page.route('**/api/datasets/7/comments**', (route) => route.fulfill({ json: { comments: [], total: 0, page: 1 } }))
+  const start = Date.now()
   await page.goto('/dashboard?dataset=7')
   await expect(page.getByText('情感分布', { exact: true })).toBeVisible()
   await expect(page.getByText('评论趋势（按天）', { exact: true })).toBeVisible()
+  console.log(`Dashboard mock: charts visible after ${Date.now() - start} ms`)
 })
 
 test('quality review can label praise before a praise category exists', async ({ page }) => {
