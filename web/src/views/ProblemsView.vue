@@ -455,6 +455,12 @@ async function confirmSuggestions() {
   const id = datasetId.value
   const chosen = suggestions.value.filter((item) => item.selected)
   if (!chosen.length || aiBusy.value) return
+  const missingType = chosen.filter((item) => !item.problemId && !item.newTitle.trim())
+  if (missingType.length) {
+    for (const item of missingType) item.error = '请选择已有类型或输入新类型名称'
+    confirmationNotice.value = `有 ${missingType.length} 条已选评论尚未指定类型，请补充类型或取消勾选。`
+    return
+  }
   aiBusy.value = true
   aiError.value = ''
   confirmationNotice.value = ''
@@ -693,7 +699,7 @@ function selectCard(id: string) {
           <Button class="mt-4" size="sm" variant="outline" @click="stopAnalysis">停止分析</Button>
         </div>
         <template v-else>
-        <div class="mt-3 flex flex-wrap items-center gap-2 text-sm"><label for="suggestion-filter">筛选类型</label><select id="suggestion-filter" v-model="suggestionFilter" class="rounded-lg border border-ink-700 bg-ink-900 p-2"><option value="all">全部</option><option v-for="key in suggestionTypes" :key="key" :value="key">{{ suggestionTypeLabel(key) }}</option></select><Button size="sm" variant="outline" @click="filteredSuggestions.forEach((item) => { item.selected = !!(item.problemId || item.newTitle) })">全选筛选结果</Button><span>已选 {{ suggestions.filter((item) => item.selected).length }} 条（包含其他筛选结果）</span></div>
+        <div class="mt-3 flex flex-wrap items-center gap-2 text-sm"><label for="suggestion-filter">筛选类型</label><select id="suggestion-filter" v-model="suggestionFilter" class="rounded-lg border border-ink-700 bg-ink-900 p-2"><option value="all">全部</option><option v-for="key in suggestionTypes" :key="key" :value="key">{{ suggestionTypeLabel(key) }}</option></select><Button size="sm" variant="outline" @click="filteredSuggestions.forEach((item) => { item.selected = true })">全选筛选结果</Button><span>已选 {{ suggestions.filter((item) => item.selected).length }} 条（包含其他筛选结果）</span></div>
         <div class="min-h-0 overflow-y-auto pr-2">
         <div class="text-sm font-medium text-ink-100">AI 归类建议（确认前不会修改评论）</div>
         <p v-if="analysisNotice" class="mt-2 text-sm text-ink-400">{{ analysisNotice }}</p>
