@@ -9,12 +9,11 @@
  * （承担 React Compiler 的记忆化语义：stats 不变则引用稳定）、query 的 data 是 Ref（脚本 .value / 模板自动解包）。
  */
 import { Radar } from 'lucide-vue-next'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { setSimSpeed, startSimulate, stopSimulate } from '@/api/api'
 import type { Alert, CommentRow } from '@/api/types'
 import CommentModal from '@/components/CommentModal.vue'
-import ChartGrid from '@/components/dashboard/ChartGrid.vue'
 import LiveMonitor from '@/components/dashboard/LiveMonitor.vue'
 import {
   CHART_PALETTES,
@@ -36,6 +35,8 @@ import { useTheme } from '@/composables/useTheme'
 import { customDictKey } from '@/lib/customDict'
 import { errMsg } from '@/lib/errors'
 import { getSocket } from '@/lib/socket'
+
+const ChartGrid = defineAsyncComponent({ loader: () => import('@/components/dashboard/ChartGrid.vue'), suspensible: false })
 
 function daysAgo(n: number): string {
   const d = new Date()

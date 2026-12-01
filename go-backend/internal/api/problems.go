@@ -69,19 +69,29 @@ func (s Server) listProblems(c *gin.Context) {
 		return
 	}
 	items := make([]gin.H, 0, len(cards))
+	type cardCounts struct {
+		ProblemID uint64 `gorm:"column:problemId"`
+		Total     int64  `gorm:"column:total"`
+		Recent    int64  `gorm:"column:recent"`
+	}
+	var counts []cardCounts
+	if len(cards) > 0 {
+		ids := make([]uint64, 0, len(cards))
+		for _, card := range cards {
+			ids = append(ids, card.ID)
+		}
+		if err := s.DB.WithContext(c).Table("problem_comment_links pcl").Select("pcl.problemId, COUNT(*) AS total, SUM(CASE WHEN comments.timestamp >= ? THEN 1 ELSE 0 END) AS recent", time.Now().UTC().Add(-7*24*time.Hour)).Joins("LEFT JOIN comments ON comments.id = pcl.commentId").Where("pcl.problemId IN ?", ids).Group("pcl.problemId").Scan(&counts).Error; err != nil {
+			c.JSON(500, gin.H{"error": "服务器内部错误"})
+			return
+		}
+	}
+	byID := make(map[uint64]cardCounts, len(counts))
+	for _, count := range counts {
+		byID[count.ProblemID] = count
+	}
 	for _, card := range cards {
-		var count, recent int64
-		q := s.DB.WithContext(c).Model(&data.ProblemCommentLink{}).Where("problemId = ?", card.ID)
-		if err := q.Count(&count).Error; err != nil {
-			c.JSON(500, gin.H{"error": "服务器内部错误"})
-			return
-		}
-		if err := s.DB.WithContext(c).Model(&data.Comment{}).Joins("JOIN problem_comment_links pcl ON pcl.commentId = comments.id").
-			Where("pcl.problemId = ? AND comments.timestamp >= ?", card.ID, time.Now().UTC().Add(-7*24*time.Hour)).Count(&recent).Error; err != nil {
-			c.JSON(500, gin.H{"error": "服务器内部错误"})
-			return
-		}
-		items = append(items, problemJSON(card, count, recent))
+		count := byID[card.ID]
+		items = append(items, problemJSON(card, count.Total, count.Recent))
 	}
 	c.JSON(200, gin.H{"problems": items})
 }
