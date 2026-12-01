@@ -59,14 +59,17 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 			}
 			var card data.ProblemCard
 			if item.ProblemID != "" {
-				if err := tx.Where("id = ? AND datasetId = ?", problemID, datasetID).First(&card).Error; err != nil {
+				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", problemID, datasetID).First(&card).Error; err != nil {
 					return err
 				}
 			} else if existingID := createdTitles[title]; existingID != 0 {
-				if err := tx.Where("id = ? AND datasetId = ?", existingID, datasetID).First(&card).Error; err != nil {
+				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", existingID, datasetID).First(&card).Error; err != nil {
 					return err
 				}
 			} else {
+				if err := lockProblemTypeCapacity(tx, datasetID); err != nil {
+					return err
+				}
 				card = data.ProblemCard{DatasetID: datasetID, Title: title, Status: "pending", Priority: "medium"}
 				if err := tx.Create(&card).Error; err != nil {
 					return err
@@ -80,7 +83,9 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 		})
 		if err != nil {
 			message := "归类失败，请刷新后重试"
-			if errors.Is(err, gorm.ErrRecordNotFound) {
+			if errors.Is(err, errProblemTypeLimit) {
+				message = err.Error()
+			} else if errors.Is(err, gorm.ErrRecordNotFound) {
 				message = "评论或问题不存在"
 			} else if err.Error() == "评论已归类，请刷新后核对" {
 				message = err.Error()
@@ -114,7 +119,7 @@ func (s Server) batchProblemComments(c *gin.Context) {
 		return
 	}
 	var card data.ProblemCard
-	if err := s.DB.WithContext(c).Where("id = ? AND datasetId = ?", problemID, strconv.FormatUint(datasetID, 10)).First(&card).Error; err != nil {
+	if err := s.DB.WithContext(c).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", problemID, strconv.FormatUint(datasetID, 10)).First(&card).Error; err != nil {
 		c.JSON(404, gin.H{"error": "问题不存在"})
 		return
 	}
@@ -126,6 +131,10 @@ func (s Server) batchProblemComments(c *gin.Context) {
 			continue
 		}
 		err = s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
+			var active data.ProblemCard
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", problemID, strconv.FormatUint(datasetID, 10)).First(&active).Error; err != nil {
+				return err
+			}
 			var comment data.Comment
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ?", id, strconv.FormatUint(datasetID, 10)).First(&comment).Error; err != nil {
 				return err

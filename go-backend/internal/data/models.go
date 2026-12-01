@@ -273,6 +273,7 @@ func (CommentOrigin) TableName() string { return "comment_origins" }
 
 type ProblemCard struct {
 	ID                  uint64     `gorm:"column:id;primaryKey"`
+	MergedInto          *uint64    `gorm:"column:mergedInto"`
 	DatasetID           string     `gorm:"column:datasetId"`
 	Title               string     `gorm:"column:title"`
 	GroupKey            string     `gorm:"column:groupKey"`

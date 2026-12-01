@@ -86,6 +86,7 @@ export type ProblemStatus = 'pending' | 'in_progress' | 'resolved' | 'ignored'
 export type ProblemPriority = 'low' | 'medium' | 'high'
 export interface ProblemCard {
   id: string
+  mergedInto?: string | null
   datasetId: string
   title: string
   status: ProblemStatus

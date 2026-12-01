@@ -80,6 +80,9 @@ func TestApplyRecordsVersionAfterSchemaChange(t *testing.T) {
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs("027_problem_link_evidence.sql").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectExec("ALTER TABLE problem_comment_links ADD COLUMN source").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("INSERT INTO schema_migrations").WithArgs("027_problem_link_evidence.sql").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs("028_problem_merge.sql").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectExec("ALTER TABLE problem_cards ADD COLUMN mergedInto").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("INSERT INTO schema_migrations").WithArgs("028_problem_merge.sql").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("SELECT RELEASE_LOCK").WillReturnResult(sqlmock.NewResult(0, 0))
 	if err := Apply(context.Background(), db); err != nil {
 		t.Fatal(err)

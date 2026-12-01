@@ -33,8 +33,14 @@ func problemID(c *gin.Context) (uint64, bool) {
 
 func problemJSON(card data.ProblemCard, count int64, recent int64) gin.H {
 	overdue := card.DueAt != nil && time.Now().UTC().After(*card.DueAt) && (card.Status == "pending" || card.Status == "in_progress")
+	var mergedInto *string
+	if card.MergedInto != nil {
+		value := strconv.FormatUint(*card.MergedInto, 10)
+		mergedInto = &value
+	}
 	return gin.H{"id": strconv.FormatUint(card.ID, 10), "datasetId": card.DatasetID, "title": card.Title,
-		"status": card.Status, "priority": card.Priority, "note": card.Note, "commentCount": count,
+		"mergedInto": mergedInto,
+		"status":     card.Status, "priority": card.Priority, "note": card.Note, "commentCount": count,
 		"recentCount": recent, "createdAt": card.CreatedAt, "updatedAt": card.UpdatedAt,
 		"assigneeId": card.AssigneeID, "dueAt": card.DueAt, "overdue": overdue,
 		"resolvedAt": card.ResolvedAt, "effectiveAt": card.EffectiveAt,
@@ -59,7 +65,7 @@ func (s Server) listProblems(c *gin.Context) {
 	}
 	datasetID := strconv.FormatUint(id, 10)
 	var cards []data.ProblemCard
-	if err := s.DB.WithContext(c).Where("datasetId = ?", datasetID).Order("updatedAt DESC").Find(&cards).Error; err != nil {
+	if err := s.DB.WithContext(c).Where("datasetId = ? AND mergedInto IS NULL", datasetID).Order("updatedAt DESC").Find(&cards).Error; err != nil {
 		c.JSON(500, gin.H{"error": "服务器内部错误"})
 		return
 	}
@@ -79,6 +85,24 @@ func (s Server) listProblems(c *gin.Context) {
 		items = append(items, problemJSON(card, count, recent))
 	}
 	c.JSON(200, gin.H{"problems": items})
+}
+
+var errProblemTypeLimit = errors.New("问题类型已达 10 个，请先合并已有类型")
+
+// lockProblemTypeCapacity serializes all type creation for a dataset.
+func lockProblemTypeCapacity(tx *gorm.DB, datasetID string) error {
+	var dataset data.Dataset
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", datasetID).First(&dataset).Error; err != nil {
+		return err
+	}
+	var count int64
+	if err := tx.Model(&data.ProblemCard{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL", datasetID).Count(&count).Error; err != nil {
+		return err
+	}
+	if count >= 10 {
+		return errProblemTypeLimit
+	}
+	return nil
 }
 
 func (s Server) createProblem(c *gin.Context) {
@@ -109,11 +133,18 @@ func (s Server) createProblem(c *gin.Context) {
 	}
 	card := data.ProblemCard{DatasetID: datasetID, Title: strings.TrimSpace(body.Title), Status: "pending", Priority: body.Priority}
 	if err := s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
+		if err := lockProblemTypeCapacity(tx, datasetID); err != nil {
+			return err
+		}
 		if err := tx.Create(&card).Error; err != nil {
 			return err
 		}
 		return tx.Create(&data.ProblemEvent{ProblemID: card.ID, Kind: "create", Detail: "创建问题卡片", ActorID: problemActor(c)}).Error
 	}); err != nil {
+		if errors.Is(err, errProblemTypeLimit) {
+			c.JSON(409, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(500, gin.H{"error": "服务器内部错误"})
 		return
 	}
@@ -174,7 +205,7 @@ func (s Server) getProblem(c *gin.Context) {
 		comments = append(comments, gin.H{"id": strconv.FormatUint(row.ID, 10), "content": row.Content, "author": row.Author, "platform": row.Platform, "timestamp": row.Timestamp, "sentiment": row.Sentiment, "sourceUrl": links[row.ID], "assignmentSource": link.Source, "assignmentEvidence": link.Evidence})
 	}
 	var events []data.ProblemEvent
-	if err := s.DB.WithContext(c).Where("problemId = ?", id).Order("createdAt DESC").Limit(100).Find(&events).Error; err != nil {
+	if err := s.DB.WithContext(c).Where("problemId = ? OR problemId IN (SELECT id FROM problem_cards WHERE mergedInto = ?)", id, id).Order("createdAt DESC").Limit(100).Find(&events).Error; err != nil {
 		c.JSON(500, gin.H{"error": "服务器内部错误"})
 		return
 	}
@@ -205,7 +236,7 @@ func (s Server) updateProblem(c *gin.Context) {
 	}
 	var card data.ProblemCard
 	err := s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ?", id, strconv.FormatUint(datasetID, 10)).First(&card).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", id, strconv.FormatUint(datasetID, 10)).First(&card).Error; err != nil {
 			return err
 		}
 		previous := card
@@ -346,7 +377,7 @@ func (s Server) assignProblemComment(c *gin.Context) {
 	err = s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
 		var card data.ProblemCard
 		var comment data.Comment
-		if err := tx.Where("id = ? AND datasetId = ?", id, strconv.FormatUint(datasetID, 10)).First(&card).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", id, strconv.FormatUint(datasetID, 10)).First(&card).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("id = ? AND datasetId = ?", commentID, strconv.FormatUint(datasetID, 10)).First(&comment).Error; err != nil {
@@ -468,7 +499,7 @@ func autoOrganizeProblems(db *gorm.DB, datasetID string) (created, linked int, e
 			return err
 		}
 		var cards []data.ProblemCard
-		if err := tx.Where("datasetId = ?", datasetID).Find(&cards).Error; err != nil {
+		if err := tx.Where("datasetId = ? AND mergedInto IS NULL", datasetID).Find(&cards).Error; err != nil {
 			return err
 		}
 		known := map[string]data.ProblemCard{}
@@ -516,6 +547,9 @@ func autoOrganizeProblems(db *gorm.DB, datasetID string) (created, linked int, e
 				continue
 			}
 			if !exists {
+				if len(cards)+created >= 10 {
+					continue
+				}
 				card = data.ProblemCard{DatasetID: datasetID, Title: title, GroupKey: title, Status: "pending", Priority: "medium"}
 				if err := tx.Create(&card).Error; err != nil {
 					return err
