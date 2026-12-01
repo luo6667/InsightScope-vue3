@@ -107,7 +107,7 @@ func (s Server) Router() *gin.Engine {
 	api.GET("/datasets/:id/import-jobs", s.listImportJobs)
 	api.GET("/datasets/:id/problems", s.listProblems)
 	api.POST("/datasets/:id/problems", s.createProblem)
-	api.POST("/datasets/:id/problems/organize", s.organizeProblems)
+	api.POST("/datasets/:id/problems/praise", s.ensurePraise)
 	api.POST("/datasets/:id/problems/merge", s.mergeProblems)
 	api.POST("/datasets/:id/problems/suggestions/confirm", s.confirmProblemSuggestions)
 	api.GET("/datasets/:id/problems/unassigned", s.listUnassignedComments)

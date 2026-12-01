@@ -69,4 +69,53 @@ func TestConfirmSuggestionsMySQL(t *testing.T) {
 	if err := db.Model(&data.ProblemCard{}).Where("datasetId = ?", datasetID).Count(&count).Error; err != nil || count != 1 {
 		t.Fatalf("cards=%d err=%v", count, err)
 	}
+	for i := 0; i < 9; i++ {
+		card := data.ProblemCard{DatasetID: datasetID, Title: fmt.Sprintf("问题%d", i), Status: "pending", Priority: "medium"}
+		if err := db.Create(&card).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	praises := []data.Comment{{DatasetID: datasetID, Content: "很好", Timestamp: time.Now()}, {DatasetID: datasetID, Content: "很满意", Timestamp: time.Now()}}
+	if err := db.Create(&praises).Error; err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(map[string]any{"items": []map[string]string{{"commentId": fmt.Sprint(praises[0].ID), "kind": "praise"}, {"commentId": fmt.Sprint(praises[1].ID), "kind": "praise"}}})
+	w = requestJSON(Server{DB: db}, http.MethodPost, "/api/datasets/"+datasetID+"/problems/suggestions/confirm", string(payload))
+	if w.Code != 200 || strings.Count(w.Body.String(), `"ok":true`) != 2 {
+		t.Fatalf("praise: %d %s", w.Code, w.Body.String())
+	}
+	if err := db.Model(&data.ProblemCard{}).Where("datasetId = ? AND kind = ?", datasetID, "praise").Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("praise cards=%d err=%v", count, err)
+	}
+	var praise data.ProblemCard
+	if err := db.Where("datasetId = ? AND kind = ?", datasetID, "praise").First(&praise).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&data.ProblemCommentLink{}).Where("problemId = ?", praise.ID).Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("praise comments=%d err=%v", count, err)
+	}
+	ensure := requestJSON(Server{DB: db}, http.MethodPost, "/api/datasets/"+datasetID+"/problems/praise", `{}`)
+	if ensure.Code != 200 || !strings.Contains(ensure.Body.String(), fmt.Sprintf(`"id":"%d"`, praise.ID)) {
+		t.Fatalf("reuse praise: %d %s", ensure.Code, ensure.Body.String())
+	}
+	var target data.ProblemCard
+	if err := db.Where("datasetId = ? AND kind = ?", datasetID, "problem").First(&target).Error; err != nil {
+		t.Fatal(err)
+	}
+	move := fmt.Sprintf(`{"commentId":"%d"}`, praises[0].ID)
+	w = requestJSON(Server{DB: db}, http.MethodPost, fmt.Sprintf("/api/datasets/%s/problems/%d/comments", datasetID, target.ID), move)
+	if w.Code != 200 {
+		t.Fatalf("move to problem: %d %s", w.Code, w.Body.String())
+	}
+	w = requestJSON(Server{DB: db}, http.MethodPost, fmt.Sprintf("/api/datasets/%s/problems/%d/comments", datasetID, praise.ID), move)
+	if w.Code != 200 {
+		t.Fatalf("move back to praise: %d %s", w.Code, w.Body.String())
+	}
+	if err := db.Model(&data.ProblemCommentLink{}).Where("problemId = ?", praise.ID).Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("moved praise comments=%d err=%v", count, err)
+	}
+	w = requestJSON(Server{DB: db}, http.MethodPost, "/api/datasets/"+datasetID+"/problems", `{"title":"超过上限"}`)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("limit: %d %s", w.Code, w.Body.String())
+	}
 }

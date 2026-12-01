@@ -40,3 +40,23 @@ func TestSuggestionConfirmationReportsMissingMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSuggestionConfirmationCreatesPraise(t *testing.T) {
+	server, mock := writeTestServer(t)
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT .* FROM `comments`").WillReturnRows(sqlmock.NewRows([]string{"id", "datasetId"}).AddRow(10, "7"))
+	mock.ExpectQuery("SELECT .* FROM `problem_comment_links`").WillReturnRows(sqlmock.NewRows([]string{"commentId", "problemId"}))
+	mock.ExpectQuery("SELECT .* FROM `datasets` .* FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
+	mock.ExpectQuery("SELECT .* FROM `problem_cards` .* FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectExec("INSERT INTO `problem_cards`").WillReturnResult(sqlmock.NewResult(31, 1))
+	mock.ExpectExec("INSERT INTO `problem_comment_links`").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO `problem_events`").WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+	w := requestJSON(server, http.MethodPost, "/api/datasets/7/problems/suggestions/confirm", `{"items":[{"commentId":"10","kind":"praise","reason":"体验很好"}]}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

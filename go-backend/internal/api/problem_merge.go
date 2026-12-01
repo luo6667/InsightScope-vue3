@@ -37,7 +37,7 @@ func (s Server) mergeProblems(c *gin.Context) {
 			return err
 		}
 		var cards []data.ProblemCard
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL AND id IN ?", datasetID, []uint64{target, source}).Find(&cards).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL AND kind = ? AND id IN ?", datasetID, "problem", []uint64{target, source}).Find(&cards).Error; err != nil {
 			return err
 		}
 		if len(cards) != 2 {

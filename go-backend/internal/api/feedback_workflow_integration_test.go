@@ -88,10 +88,35 @@ func TestFeedbackWorkflowMySQL(t *testing.T) {
 	if err := json.Unmarshal(problems.Body.Bytes(), &listed); err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Problems) != 1 || listed.Problems[0].CommentCount != 3 {
-		t.Fatalf("expected one grouped issue with 3 comments: %s", problems.Body.String())
+	if len(listed.Problems) != 0 {
+		t.Fatalf("import should leave feedback unassigned: %s", problems.Body.String())
 	}
-	problemID := listed.Problems[0].ID
+	createdProblem := requestJSON(s, http.MethodPost, base+"/problems", `{"title":"登录问题"}`)
+	var card struct {
+		Problem struct {
+			ID string `json:"id"`
+		} `json:"problem"`
+	}
+	if createdProblem.Code != 201 || json.Unmarshal(createdProblem.Body.Bytes(), &card) != nil || card.Problem.ID == "" {
+		t.Fatalf("create problem: %d %s", createdProblem.Code, createdProblem.Body.String())
+	}
+	problemID := card.Problem.ID
+	assignUnassigned := func() {
+		var rows []data.Comment
+		if err := db.Where("datasetId = ? AND id NOT IN (SELECT commentId FROM problem_comment_links)", created.DatasetID).Find(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, fmt.Sprint(row.ID))
+		}
+		payload, _ := json.Marshal(map[string]any{"action": "assign", "commentIds": ids})
+		result := requestJSON(s, http.MethodPost, base+"/problems/"+problemID+"/comments/batch", string(payload))
+		if result.Code != 200 || strings.Contains(result.Body.String(), `"ok":false`) {
+			t.Fatalf("assign comments: %d %s", result.Code, result.Body.String())
+		}
+	}
+	assignUnassigned()
 	updated := requestJSON(s, http.MethodPatch, base+"/problems/"+problemID, `{"title":"登录问题","status":"in_progress","priority":"high","note":"已复现，准备修复"}`)
 	if updated.Code != 200 {
 		t.Fatalf("update: %d %s", updated.Code, updated.Body.String())
@@ -100,6 +125,7 @@ func TestFeedbackWorkflowMySQL(t *testing.T) {
 	if third.Code != 200 || !strings.Contains(third.Body.String(), `"addedCount":1`) {
 		t.Fatalf("third import: %d %s", third.Code, third.Body.String())
 	}
+	assignUnassigned()
 	regrouped := requestJSON(s, http.MethodGet, base+"/problems", "")
 	if regrouped.Code != 200 {
 		t.Fatalf("regrouped: %d %s", regrouped.Code, regrouped.Body.String())
@@ -144,6 +170,7 @@ func TestFeedbackWorkflowMySQL(t *testing.T) {
 	if bulk.Code != 200 || !strings.Contains(bulk.Body.String(), `"addedCount":21`) {
 		t.Fatalf("bulk import: %d %s", bulk.Code, bulk.Body.String())
 	}
+	assignUnassigned()
 	secondPage := requestJSON(s, http.MethodGet, base+"/problems/"+problemID+"?page=2", "")
 	var paged struct {
 		Problem struct {

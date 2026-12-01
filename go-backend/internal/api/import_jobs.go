@@ -667,11 +667,7 @@ func (s Server) HandleImport(ctx context.Context, task *asynq.Task) error {
 		_ = s.DB.WithContext(ctx).Model(&final).Update("status", "cancelled").Error
 		return nil
 	}
-	_, _, organizeErr := autoOrganizeProblems(s.DB.WithContext(ctx), job.DatasetID)
 	update := map[string]any{"status": "succeeded"}
-	if organizeErr != nil {
-		update["errorMessage"] = "自动整理未完成，可在问题处理页重试"
-	}
 	updated := s.DB.WithContext(ctx).Model(&data.ImportJob{}).Where("id = ? AND status = ?", job.ID, "running").Updates(update)
 	if updated.Error != nil {
 		s.failImport(job.ID, updated.Error)

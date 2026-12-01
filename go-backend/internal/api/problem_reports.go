@@ -49,7 +49,7 @@ func (s Server) createProblemReport(c *gin.Context) {
 		return
 	}
 	var cards []data.ProblemCard
-	if err := s.DB.WithContext(c).Where("datasetId = ? AND mergedInto IS NULL", datasetID).Order("FIELD(priority, 'high', 'medium', 'low'), updatedAt DESC").Find(&cards).Error; err != nil {
+	if err := s.DB.WithContext(c).Where("datasetId = ? AND mergedInto IS NULL AND kind = ?", datasetID, "problem").Order("FIELD(priority, 'high', 'medium', 'low'), updatedAt DESC").Find(&cards).Error; err != nil {
 		c.JSON(500, gin.H{"error": "服务器内部错误"})
 		return
 	}

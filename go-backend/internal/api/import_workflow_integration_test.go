@@ -116,7 +116,7 @@ func TestAsyncImportWorkflowMySQL(t *testing.T) {
 	if err := db.Model(&data.ProblemCard{}).Where("datasetId = ?", id).Count(&cards).Error; err != nil {
 		t.Fatal(err)
 	}
-	if comments != int64(uniqueRows) || cards != 1 {
+	if comments != int64(uniqueRows) || cards != 0 {
 		t.Fatalf("comments=%d cards=%d", comments, cards)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

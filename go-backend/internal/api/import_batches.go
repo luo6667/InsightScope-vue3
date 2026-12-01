@@ -83,8 +83,7 @@ func (s Server) createImportProject(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "导入失败：" + err.Error()})
 		return
 	}
-	created, linked, organizeErr := autoOrganizeProblems(s.DB.WithContext(c.Request.Context()), strconv.FormatUint(dataset.ID, 10))
-	c.JSON(201, gin.H{"datasetId": strconv.FormatUint(dataset.ID, 10), "batch": batchJSON(batch), "organized": gin.H{"created": created, "linked": linked}, "organizeError": errorMessage(organizeErr)})
+	c.JSON(201, gin.H{"datasetId": strconv.FormatUint(dataset.ID, 10), "batch": batchJSON(batch)})
 }
 
 func (s Server) appendImportBatch(c *gin.Context) {
@@ -118,15 +117,7 @@ func (s Server) appendImportBatch(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
-	created, linked, organizeErr := autoOrganizeProblems(s.DB.WithContext(c.Request.Context()), strconv.FormatUint(id, 10))
-	c.JSON(200, gin.H{"datasetId": strconv.FormatUint(id, 10), "batch": batchJSON(batch), "organized": gin.H{"created": created, "linked": linked}, "organizeError": errorMessage(organizeErr)})
-}
-
-func errorMessage(err error) string {
-	if err != nil {
-		return "自动整理暂未完成，可在问题卡片页重试"
-	}
-	return ""
+	c.JSON(200, gin.H{"datasetId": strconv.FormatUint(id, 10), "batch": batchJSON(batch)})
 }
 
 func appendImportBatch(tx *gorm.DB, datasetID, platform string, body importBatchRequest) (data.ImportBatch, error) {

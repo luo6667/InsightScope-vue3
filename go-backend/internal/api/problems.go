@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -38,7 +37,7 @@ func problemJSON(card data.ProblemCard, count int64, recent int64) gin.H {
 		value := strconv.FormatUint(*card.MergedInto, 10)
 		mergedInto = &value
 	}
-	return gin.H{"id": strconv.FormatUint(card.ID, 10), "datasetId": card.DatasetID, "title": card.Title,
+	return gin.H{"id": strconv.FormatUint(card.ID, 10), "datasetId": card.DatasetID, "title": card.Title, "kind": card.Kind,
 		"mergedInto": mergedInto,
 		"status":     card.Status, "priority": card.Priority, "note": card.Note, "commentCount": count,
 		"recentCount": recent, "createdAt": card.CreatedAt, "updatedAt": card.UpdatedAt,
@@ -96,7 +95,7 @@ func lockProblemTypeCapacity(tx *gorm.DB, datasetID string) error {
 		return err
 	}
 	var count int64
-	if err := tx.Model(&data.ProblemCard{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL", datasetID).Count(&count).Error; err != nil {
+	if err := tx.Model(&data.ProblemCard{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL AND kind = ?", datasetID, "problem").Count(&count).Error; err != nil {
 		return err
 	}
 	if count >= 10 {
@@ -131,7 +130,7 @@ func (s Server) createProblem(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "数据集不存在"})
 		return
 	}
-	card := data.ProblemCard{DatasetID: datasetID, Title: strings.TrimSpace(body.Title), Status: "pending", Priority: body.Priority}
+	card := data.ProblemCard{DatasetID: datasetID, Kind: "problem", Title: strings.TrimSpace(body.Title), Status: "pending", Priority: body.Priority}
 	if err := s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
 		if err := lockProblemTypeCapacity(tx, datasetID); err != nil {
 			return err
@@ -236,7 +235,7 @@ func (s Server) updateProblem(c *gin.Context) {
 	}
 	var card data.ProblemCard
 	err := s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", id, strconv.FormatUint(datasetID, 10)).First(&card).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL AND kind = ?", id, strconv.FormatUint(datasetID, 10), "problem").First(&card).Error; err != nil {
 			return err
 		}
 		previous := card
@@ -469,209 +468,4 @@ func (s Server) listUnassignedComments(c *gin.Context) {
 		items = append(items, gin.H{"id": strconv.FormatUint(row.ID, 10), "content": row.Content, "timestamp": row.Timestamp, "author": row.Author, "sentiment": row.Sentiment})
 	}
 	c.JSON(200, gin.H{"comments": items, "total": total, "page": page})
-}
-
-func (s Server) organizeProblems(c *gin.Context) {
-	id, ok := feedID(c)
-	if !ok {
-		return
-	}
-	created, linked, err := autoOrganizeProblems(s.DB.WithContext(c.Request.Context()), strconv.FormatUint(id, 10))
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		c.JSON(404, gin.H{"error": "数据集不存在"})
-		return
-	}
-	if err != nil {
-		c.JSON(500, gin.H{"error": "整理失败"})
-		return
-	}
-	c.JSON(200, gin.H{"created": created, "linked": linked})
-}
-
-func autoOrganizeProblems(db *gorm.DB, datasetID string) (created, linked int, err error) {
-	err = db.Transaction(func(tx *gorm.DB) error {
-		var dataset data.Dataset
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", datasetID).First(&dataset).Error; err != nil {
-			return err
-		}
-		var comments []data.Comment
-		if err := tx.Where("datasetId = ? AND id NOT IN (SELECT commentId FROM problem_comment_links)", datasetID).Order("timestamp DESC").Find(&comments).Error; err != nil {
-			return err
-		}
-		var cards []data.ProblemCard
-		if err := tx.Where("datasetId = ? AND mergedInto IS NULL", datasetID).Find(&cards).Error; err != nil {
-			return err
-		}
-		known := map[string]data.ProblemCard{}
-		for _, card := range cards {
-			key := card.GroupKey
-			if key == "" {
-				key = card.Title
-			}
-			known[key] = card
-		}
-		groups := map[string][]data.Comment{}
-		reasons := map[uint64]string{}
-		prototypes := make([]struct{ title, sample string }, 0)
-		for _, comment := range comments {
-			if !actionableFeedback(comment.Content) {
-				continue
-			}
-			key := problemCategory(comment)
-			if key != "" {
-				reasons[comment.ID] = "主题或关键词：" + key
-			}
-			if key == "" {
-				start := len(prototypes) - 100
-				if start < 0 {
-					start = 0
-				}
-				for i := len(prototypes) - 1; i >= start; i-- {
-					if textSimilarity(comment.Content, prototypes[i].sample) >= 0.55 {
-						key = prototypes[i].title
-						reasons[comment.ID] = fmt.Sprintf("与候选文本相似度 %.2f", textSimilarity(comment.Content, prototypes[i].sample))
-						break
-					}
-				}
-				if key == "" {
-					key = truncateFeed(strings.TrimSpace(comment.Content), 40)
-					reasons[comment.ID] = "相似文本分组的样本"
-					prototypes = append(prototypes, struct{ title, sample string }{key, comment.Content})
-				}
-			}
-			groups[key] = append(groups[key], comment)
-		}
-		for title, members := range groups {
-			card, exists := known[title]
-			if !exists && !enoughEvidenceForProblem(members) {
-				continue
-			}
-			if !exists {
-				if len(cards)+created >= 10 {
-					continue
-				}
-				card = data.ProblemCard{DatasetID: datasetID, Title: title, GroupKey: title, Status: "pending", Priority: "medium"}
-				if err := tx.Create(&card).Error; err != nil {
-					return err
-				}
-				created++
-			}
-			for _, comment := range members {
-				if err := tx.Create(&data.ProblemCommentLink{CommentID: comment.ID, ProblemID: card.ID, AssignedAt: time.Now().UTC(), Source: "rule", Evidence: reasons[comment.ID]}).Error; err != nil {
-					return err
-				}
-				if card.Status == "resolved" && card.ResolvedAt != nil && card.EffectiveAt != nil &&
-					comment.CreatedAt.After(*card.ResolvedAt) && !comment.Timestamp.Before(*card.EffectiveAt) && card.RecurrenceAt == nil {
-					now := time.Now().UTC()
-					commentID := comment.ID
-					card.RecurrenceAt = &now
-					card.RecurrenceCommentID = &commentID
-					if err := tx.Model(&card).Updates(map[string]any{"recurrenceAt": now, "recurrenceCommentId": commentID}).Error; err != nil {
-						return err
-					}
-					if err := tx.Create(&data.ProblemEvent{ProblemID: card.ID, Kind: "recurrence", Detail: fmt.Sprintf("新反馈 #%d 与已解决问题相似，请人工确认", commentID)}).Error; err != nil {
-						return err
-					}
-				}
-				linked++
-			}
-		}
-		return nil
-	})
-	return
-}
-
-func actionableFeedback(content string) bool {
-	text := strings.TrimSpace(content)
-	return text != "" && text != "此用户未填写评价内容" && text != "用户未填写评价内容"
-}
-
-func enoughEvidenceForProblem(members []data.Comment) bool {
-	if len(members) < 2 {
-		return false
-	}
-	for _, comment := range members {
-		if !comment.Analyzed || (comment.Sentiment == "neg" && complaintCue(comment.Content)) {
-			return true
-		}
-	}
-	return false
-}
-
-func complaintCue(content string) bool {
-	text := strings.ToLower(content)
-	for _, word := range []string{
-		"垃圾", "假货", "破损", "损坏", "坏了", "烂了", "不行", "不好", "不满意", "不推荐",
-		"失望", "难用", "难吃", "太苦", "太小", "太少", "缺货", "漏发", "错发", "假冒",
-		"退款", "退货", "退券", "退钱", "不给退", "售后", "投诉", "欺骗", "骗人", "卡顿",
-		"闪退", "崩溃", "报错", "无法", "不能", "用不了", "太慢", "很慢", "晚到", "迟到",
-		"涨价", "降价", "太贵", "贵了", "差评", "差劲", "味苦", "焦黄", "发霉", "变质",
-		"fake", "broken", "refund", "crash", "error",
-	} {
-		if strings.Contains(text, word) {
-			return true
-		}
-	}
-	return false
-}
-
-func problemCategory(comment data.Comment) string {
-	for _, topic := range comment.Topics {
-		if topic = strings.TrimSpace(topic); topic != "" && topic != "其他" && topic != "产品" && len([]rune(topic)) <= 30 {
-			return topic
-		}
-	}
-	text := strings.ToLower(comment.Content)
-	for _, rule := range []struct {
-		title string
-		words []string
-	}{
-		{"登录与账号", []string{"登录", "登入", "注册", "密码", "login", "sign in"}},
-		{"支付与退款", []string{"支付", "付款", "退款", "扣款", "payment", "refund"}},
-		{"闪退与崩溃", []string{"闪退", "崩溃", "crash", "报错退出"}},
-		{"卡顿与性能", []string{"卡顿", "很慢", "加载慢", "性能", "lag", "slow"}},
-		{"物流与配送", []string{"物流", "快递", "配送", "发货"}},
-		{"客服与售后", []string{"客服", "售后", "服务态度"}},
-		{"价格与促销", []string{"价格", "太贵", "降价", "优惠", "price"}},
-		{"续航与电量", []string{"续航", "电量", "耗电", "电池"}},
-		{"搜索功能", []string{"搜索", "查找", "检索", "search"}},
-	} {
-		for _, word := range rule.words {
-			if strings.Contains(text, word) {
-				return rule.title
-			}
-		}
-	}
-	return ""
-}
-
-func textSimilarity(a, b string) float64 {
-	grams := func(text string) map[string]bool {
-		runes := []rune(strings.ToLower(text))
-		clean := make([]rune, 0, len(runes))
-		for _, r := range runes {
-			if unicode.IsLetter(r) || unicode.IsDigit(r) {
-				clean = append(clean, r)
-			}
-		}
-		if len(clean) > 120 {
-			clean = clean[:120]
-		}
-		set := map[string]bool{}
-		for i := 0; i+1 < len(clean); i++ {
-			set[string(clean[i:i+2])] = true
-		}
-		return set
-	}
-	x, y := grams(a), grams(b)
-	if len(x) < 2 || len(y) < 2 {
-		return 0
-	}
-	intersection := 0
-	for token := range x {
-		if y[token] {
-			intersection++
-		}
-	}
-	return float64(2*intersection) / float64(len(x)+len(y))
 }

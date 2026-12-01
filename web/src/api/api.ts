@@ -36,7 +36,7 @@ export const createScenarioDataset = (scenarioId: string, name?: string) =>
 export const importComments = (comments: ImportComment[], name?: string, platform?: string) =>
   post<{ id: string; count: number }>('/datasets', { comments, name, platform })
 export const createImportProject = (name: string, fileName: string, comments: ImportComment[]) =>
-  post<{ datasetId: string; batch: ImportBatch; organizeError: string }>(
+  post<{ datasetId: string; batch: ImportBatch }>(
     '/datasets/import-batches',
     {
       name,
@@ -45,7 +45,7 @@ export const createImportProject = (name: string, fileName: string, comments: Im
     },
   )
 export const appendImportBatch = (datasetId: string, fileName: string, comments: ImportComment[]) =>
-  post<{ datasetId: string; batch: ImportBatch; organizeError: string }>(
+  post<{ datasetId: string; batch: ImportBatch }>(
     `/datasets/${datasetId}/import-batches`,
     { fileName, comments },
   )
@@ -78,8 +78,6 @@ export const getComment = (datasetId: string, commentId: string) =>
   )
 export const listProblems = (datasetId: string) =>
   get<{ problems: ProblemCard[] }>(`/datasets/${datasetId}/problems`).then((r) => r.problems)
-export const organizeProblems = (datasetId: string) =>
-  post<{ created: number; linked: number }>(`/datasets/${datasetId}/problems/organize`)
 export const createProblem = (datasetId: string, title: string) =>
   post<{ problem: ProblemCard }>(`/datasets/${datasetId}/problems`, { title }).then(
     (r) => r.problem,

@@ -17,6 +17,7 @@ import (
 
 type suggestionConfirmation struct {
 	CommentID string `json:"commentId"`
+	Kind      string `json:"kind"`
 	ProblemID string `json:"problemId"`
 	NewTitle  string `json:"newTitle"`
 	Reason    string `json:"reason"`
@@ -41,7 +42,7 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 		commentID, parseErr := strconv.ParseUint(item.CommentID, 10, 64)
 		title := strings.TrimSpace(item.NewTitle)
 		problemID, problemErr := strconv.ParseUint(item.ProblemID, 10, 64)
-		if parseErr != nil || commentID == 0 || len([]rune(item.Reason)) > 500 || (item.ProblemID == "" && (title == "" || len([]rune(title)) > 200)) || (item.ProblemID != "" && (problemErr != nil || problemID == 0 || title != "")) {
+		if parseErr != nil || commentID == 0 || len([]rune(item.Reason)) > 500 || (item.Kind != "" && item.Kind != "problem" && item.Kind != "praise") || (item.Kind == "praise" && (item.ProblemID != "" || title != "")) || (item.Kind != "praise" && item.ProblemID == "" && (title == "" || len([]rune(title)) > 200)) || (item.ProblemID != "" && (problemErr != nil || problemID == 0 || title != "")) {
 			results = append(results, gin.H{"commentId": item.CommentID, "ok": false, "error": "建议参数不合法"})
 			continue
 		}
@@ -60,7 +61,13 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 				return err
 			}
 			var card data.ProblemCard
-			if item.ProblemID != "" {
+			if item.Kind == "praise" {
+				var err error
+				card, err = praiseCard(tx, datasetID)
+				if err != nil {
+					return err
+				}
+			} else if item.ProblemID != "" {
 				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", problemID, datasetID).First(&card).Error; err != nil {
 					return err
 				}
@@ -73,7 +80,7 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", datasetID).First(&dataset).Error; err != nil {
 					return err
 				}
-				err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL AND title = ?", datasetID, title).First(&card).Error
+				err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL AND kind = ? AND title = ?", datasetID, "problem", title).First(&card).Error
 				if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 					return err
 				}
@@ -81,7 +88,7 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 					if err := lockProblemTypeCapacity(tx, datasetID); err != nil {
 						return err
 					}
-					card = data.ProblemCard{DatasetID: datasetID, Title: title, Status: "pending", Priority: "medium"}
+					card = data.ProblemCard{DatasetID: datasetID, Kind: "problem", Title: title, Status: "pending", Priority: "medium"}
 					if err := tx.Create(&card).Error; err != nil {
 						return err
 					}
@@ -111,7 +118,7 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 			results = append(results, gin.H{"commentId": item.CommentID, "ok": false, "error": message})
 			continue
 		}
-		if item.ProblemID == "" {
+		if item.ProblemID == "" && item.Kind != "praise" {
 			createdTitles[title] = committedCardID
 		}
 		results = append(results, gin.H{"commentId": item.CommentID, "ok": true})
