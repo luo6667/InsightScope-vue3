@@ -13,6 +13,25 @@ import (
 //go:embed sql/*.sql
 var scripts embed.FS
 
+// CheckApplied verifies schema versions without modifying the database.
+func CheckApplied(ctx context.Context, db *sql.DB) error {
+	entries, err := fs.Glob(scripts, "sql/*.sql")
+	if err != nil {
+		return err
+	}
+	for _, name := range entries {
+		version := strings.TrimPrefix(name, "sql/")
+		var count int
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations WHERE version = ?", version).Scan(&count); err != nil {
+			return fmt.Errorf("无法检查数据库迁移，请运行 go run ./cmd/migrate: %w", err)
+		}
+		if count == 0 {
+			return fmt.Errorf("缺少数据库迁移 %s，请运行 go run ./cmd/migrate", version)
+		}
+	}
+	return nil
+}
+
 func Apply(ctx context.Context, db *sql.DB) error {
 	conn, err := db.Conn(ctx)
 	if err != nil {

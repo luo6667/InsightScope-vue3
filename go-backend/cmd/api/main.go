@@ -20,6 +20,7 @@ import (
 	"insightscope/go-backend/internal/analysis"
 	"insightscope/go-backend/internal/api"
 	"insightscope/go-backend/internal/config"
+	"insightscope/go-backend/internal/migrations"
 	"insightscope/go-backend/internal/realtime"
 	"insightscope/go-backend/internal/tasks"
 )
@@ -46,13 +47,21 @@ func main() {
 	if err != nil {
 		log.Fatal("MySQL connection failed: ", err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		log.Fatal("MySQL connection failed: ", err)
+	}
+	if err := migrations.CheckApplied(context.Background(), sqlDB); err != nil {
+		log.Fatal(err)
+	}
 	if !db.Migrator().HasTable("analysis_job_secrets") || !db.Migrator().HasTable("dataset_versions") ||
 		!db.Migrator().HasTable("dataset_reports") ||
 		!db.Migrator().HasTable("import_batches") || !db.Migrator().HasTable("comment_origins") || !db.Migrator().HasTable("problem_cards") || !db.Migrator().HasColumn("problem_cards", "groupKey") ||
 		!db.Migrator().HasTable("problem_comment_links") || !db.Migrator().HasTable("problem_events") || !db.Migrator().HasTable("problem_reports") || !db.Migrator().HasTable("alert_evidence") ||
 		!db.Migrator().HasTable("users") || !db.Migrator().HasTable("user_sessions") || !db.Migrator().HasColumn("problem_cards", "effectiveAt") ||
 		!db.Migrator().HasTable("classification_labels") || !db.Migrator().HasTable("import_previews") || !db.Migrator().HasTable("import_jobs") ||
-		!db.Migrator().HasTable("dataset_permissions") || !db.Migrator().HasColumn("import_previews", "datasetId") || !db.Migrator().HasColumn("import_previews", "createdBy") {
+		!db.Migrator().HasTable("dataset_permissions") || !db.Migrator().HasColumn("import_previews", "datasetId") || !db.Migrator().HasColumn("import_previews", "createdBy") ||
+		!db.Migrator().HasColumn("problem_cards", "mergedInto") || !db.Migrator().HasColumn("problem_cards", "kind") || !db.Migrator().HasColumn("problem_comment_links", "source") || !db.Migrator().HasColumn("problem_comment_links", "evidence") {
 		log.Fatal("run go run ./cmd/migrate before starting the API")
 	}
 	redisClient := redis.NewClient(&redis.Options{Addr: env("REDIS_ADDR", "127.0.0.1:6379"), Password: os.Getenv("REDIS_PASSWORD")})

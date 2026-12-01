@@ -2,10 +2,27 @@ package migrations
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
 )
+
+func TestCheckAppliedReportsMissingVersion(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs("001_analysis_job_secrets.sql").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	err = CheckApplied(context.Background(), db)
+	if err == nil || !strings.Contains(err.Error(), "001_analysis_job_secrets.sql") || !strings.Contains(err.Error(), "go run ./cmd/migrate") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestApplyRecordsVersionAfterSchemaChange(t *testing.T) {
 	db, mock, err := sqlmock.New()
