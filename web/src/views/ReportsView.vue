@@ -89,6 +89,7 @@ const abortRef = shallowRef<AbortController | null>(null)
 // 生成代数：切换数据集/重复点击时使旧流失效，防止增量错写进新数据集
 const genIdRef = ref(0)
 const genDatasetRef = ref('')
+const reportLoads = new Map<string, Promise<void>>()
 // 用户点了「停止生成」：本次生成不算完成，已生成的内容保留在页面上但不写入历史
 watch(
   datasetId,
@@ -108,8 +109,25 @@ watch(
 )
 
 async function loadReports(id: string) {
+  const previous = reportLoads.get(id)
+  if (previous) await previous
+  const task = loadReportsOnce(id)
+  reportLoads.set(id, task)
   try {
-    const legacy = canGenerate.value ? loadLegacyHistory().filter((h) => h.datasetId === id) : []
+    await task
+  } finally {
+    if (reportLoads.get(id) === task) reportLoads.delete(id)
+  }
+}
+
+watch(canGenerate, (allowed) => {
+  if (allowed && datasetId.value) void loadReports(datasetId.value)
+})
+
+async function loadReportsOnce(id: string) {
+  try {
+    const allowed = datasets.value?.find((row) => row.id === id)?.permissions?.includes('generate_reports')
+    const legacy = allowed ? loadLegacyHistory().filter((h) => h.datasetId === id) : []
     for (const old of legacy) {
       const timestamp = new Date(old.createdAt)
       await saveDatasetReport(id, {
@@ -122,7 +140,7 @@ async function loadReports(id: string) {
     if (legacy.length)
       writeJson(
         REPORT_HISTORY_KEY,
-        loadLegacyHistory().filter((h) => h.datasetId !== id),
+        loadLegacyHistory().filter((h) => !legacy.some((migrated) => migrated.id === h.id && migrated.datasetId === h.datasetId)),
       )
     const rows = await listDatasetReports(id)
     if (datasetId.value === id) history.value = rows
@@ -203,6 +221,7 @@ const generate = async () => {
         content: report.value,
         metrics: statsSnapshot,
       })
+      if (datasetId.value !== curDataset || genIdRef.value !== genId || ac.signal.aborted) return
       history.value = [saved, ...history.value]
       toast.success('舆情周报已保存到 MySQL')
     }

@@ -28,6 +28,14 @@ type chatInput struct {
 }
 
 func (s Server) streamAI(c *gin.Context) {
+	s.streamAIWithPermission(c, permReports)
+}
+
+func (s Server) streamProblemAI(c *gin.Context) {
+	s.streamAIWithPermission(c, permProblems)
+}
+
+func (s Server) streamAIWithPermission(c *gin.Context, permission string) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 10<<20)
 	var input chatInput
 	if c.ShouldBindJSON(&input) != nil || len(strings.TrimSpace(input.BaseURL)) > 2048 || len(strings.TrimSpace(input.APIKey)) > 1024 || len(strings.TrimSpace(input.Model)) > 128 || len(input.Messages) < 1 || len(input.Messages) > 50 {
@@ -40,7 +48,7 @@ func (s Server) streamAI(c *gin.Context) {
 			c.JSON(400, gin.H{"error": "必须指定评论集"})
 			return
 		}
-		if s.permissionDenied(c, input.DatasetID, permReports) {
+		if s.permissionDenied(c, input.DatasetID, permission) {
 			return
 		}
 		var dataset data.Dataset

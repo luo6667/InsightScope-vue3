@@ -154,8 +154,24 @@ func (s Server) getProblem(c *gin.Context) {
 		return
 	}
 	comments := make([]gin.H, 0, len(rows))
+	var commentIDs []uint64
 	for _, row := range rows {
-		comments = append(comments, gin.H{"id": strconv.FormatUint(row.ID, 10), "content": row.Content, "author": row.Author, "platform": row.Platform, "timestamp": row.Timestamp, "sentiment": row.Sentiment, "sourceUrl": links[row.ID]})
+		commentIDs = append(commentIDs, row.ID)
+	}
+	var linkRows []data.ProblemCommentLink
+	if len(commentIDs) > 0 {
+		if err := s.DB.WithContext(c).Where("problemId = ? AND commentId IN ?", id, commentIDs).Find(&linkRows).Error; err != nil {
+			c.JSON(500, gin.H{"error": "服务器内部错误"})
+			return
+		}
+	}
+	evidence := make(map[uint64]data.ProblemCommentLink, len(linkRows))
+	for _, link := range linkRows {
+		evidence[link.CommentID] = link
+	}
+	for _, row := range rows {
+		link := evidence[row.ID]
+		comments = append(comments, gin.H{"id": strconv.FormatUint(row.ID, 10), "content": row.Content, "author": row.Author, "platform": row.Platform, "timestamp": row.Timestamp, "sentiment": row.Sentiment, "sourceUrl": links[row.ID], "assignmentSource": link.Source, "assignmentEvidence": link.Evidence})
 	}
 	var events []data.ProblemEvent
 	if err := s.DB.WithContext(c).Where("problemId = ?", id).Order("createdAt DESC").Limit(100).Find(&events).Error; err != nil {
@@ -336,8 +352,8 @@ func (s Server) assignProblemComment(c *gin.Context) {
 		if err := tx.Where("id = ? AND datasetId = ?", commentID, strconv.FormatUint(datasetID, 10)).First(&comment).Error; err != nil {
 			return err
 		}
-		link := data.ProblemCommentLink{CommentID: commentID, ProblemID: id, AssignedAt: time.Now().UTC()}
-		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "commentId"}}, DoUpdates: clause.AssignmentColumns([]string{"problemId", "assignedAt"})}).Create(&link).Error; err != nil {
+		link := data.ProblemCommentLink{CommentID: commentID, ProblemID: id, AssignedAt: time.Now().UTC(), Source: "manual"}
+		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "commentId"}}, DoUpdates: clause.AssignmentColumns([]string{"problemId", "assignedAt", "source", "evidence"})}).Create(&link).Error; err != nil {
 			return err
 		}
 		return tx.Create(&data.ProblemEvent{ProblemID: id, Kind: "assign", Detail: fmt.Sprintf("关联评论 #%d", commentID), ActorID: problemActor(c)}).Error
@@ -464,12 +480,16 @@ func autoOrganizeProblems(db *gorm.DB, datasetID string) (created, linked int, e
 			known[key] = card
 		}
 		groups := map[string][]data.Comment{}
+		reasons := map[uint64]string{}
 		prototypes := make([]struct{ title, sample string }, 0)
 		for _, comment := range comments {
 			if !actionableFeedback(comment.Content) {
 				continue
 			}
 			key := problemCategory(comment)
+			if key != "" {
+				reasons[comment.ID] = "主题或关键词：" + key
+			}
 			if key == "" {
 				start := len(prototypes) - 100
 				if start < 0 {
@@ -478,11 +498,13 @@ func autoOrganizeProblems(db *gorm.DB, datasetID string) (created, linked int, e
 				for i := len(prototypes) - 1; i >= start; i-- {
 					if textSimilarity(comment.Content, prototypes[i].sample) >= 0.55 {
 						key = prototypes[i].title
+						reasons[comment.ID] = fmt.Sprintf("与候选文本相似度 %.2f", textSimilarity(comment.Content, prototypes[i].sample))
 						break
 					}
 				}
 				if key == "" {
 					key = truncateFeed(strings.TrimSpace(comment.Content), 40)
+					reasons[comment.ID] = "相似文本分组的样本"
 					prototypes = append(prototypes, struct{ title, sample string }{key, comment.Content})
 				}
 			}
@@ -501,7 +523,7 @@ func autoOrganizeProblems(db *gorm.DB, datasetID string) (created, linked int, e
 				created++
 			}
 			for _, comment := range members {
-				if err := tx.Create(&data.ProblemCommentLink{CommentID: comment.ID, ProblemID: card.ID, AssignedAt: time.Now().UTC()}).Error; err != nil {
+				if err := tx.Create(&data.ProblemCommentLink{CommentID: comment.ID, ProblemID: card.ID, AssignedAt: time.Now().UTC(), Source: "rule", Evidence: reasons[comment.ID]}).Error; err != nil {
 					return err
 				}
 				if card.Status == "resolved" && card.ResolvedAt != nil && card.EffectiveAt != nil &&

@@ -11,7 +11,7 @@ import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useDatasets } from '@/composables/useData'
 
 type Label = { id: string; commentId: string; content: string; predictedProblemId: number | null; goldProblemId: number | null; reviewedAt: string | null }
-type Quality = { labeled: number; correct: number; wrong: number; positive: number; missed: number; accuracy: number | null; missRate: number | null; examples: Label[] }
+type Quality = { labeled: number; correct: number; wrong: number; positive: number; missed: number; accuracy: number | null; missRate: number | null; examples: Label[]; strata: { assigned: { labeled: number; correct: number; wrong: number; missed: number }; unassigned: { labeled: number; correct: number; wrong: number; missed: number } } }
 const { datasetId, setDatasetId } = useCurrentDataset()
 const { data: datasets } = useDatasets()
 const cards = ref<ProblemCard[]>([])
@@ -65,12 +65,13 @@ async function save(row: Label) {
       <template #extra><DatasetPicker :datasets="datasets" :dataset-id="datasetId" :on-change="setDatasetId" :show-count="false" /></template>
     </PageHeader>
     <template v-if="datasetId">
-      <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-xs text-ink-400">预测结果在抽样时固定；后续手动移入评论不会改写评估记录。</p><Button :disabled="busy" @click="sample">抽取最多 150 条样本</Button></div>
+      <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-xs text-ink-400">已归类与未归类各抽最多 75 条；预测结果在抽样时固定。分层样本未加权，不能代表总体比例。</p><Button :disabled="busy" @click="sample">分层抽取最多 150 条样本</Button></div>
       <div class="grid gap-3 sm:grid-cols-3">
         <Card class="p-4"><div class="text-xs text-ink-400">已标注</div><div class="mt-2 text-2xl font-semibold text-ink-100">{{ quality?.labeled ?? 0 }}</div></Card>
-        <Card class="p-4"><div class="text-xs text-ink-400">准确率</div><div class="mt-2 text-2xl font-semibold text-ink-100">{{ quality?.accuracy == null ? '样本不足' : `${Math.round(quality.accuracy * 100)}%` }}</div></Card>
-        <Card class="p-4"><div class="text-xs text-ink-400">漏归类率</div><div class="mt-2 text-2xl font-semibold text-ink-100">{{ quality?.missRate == null ? '样本不足' : `${Math.round(quality.missRate * 100)}%` }}</div></Card>
+        <Card class="p-4"><div class="text-xs text-ink-400">样本错误数 / 已标注</div><div class="mt-2 text-2xl font-semibold text-ink-100">{{ quality?.wrong ?? 0 }} / {{ quality?.labeled ?? 0 }}</div></Card>
+        <Card class="p-4"><div class="text-xs text-ink-400">漏归类数 / 应归类样本</div><div class="mt-2 text-2xl font-semibold text-ink-100">{{ quality?.missed ?? 0 }} / {{ quality?.positive ?? 0 }}</div></Card>
       </div>
+      <p v-if="quality" class="text-xs text-ink-400">已归类层：已标注 {{ quality.strata.assigned.labeled }}，错误 {{ quality.strata.assigned.wrong }}；未归类层：已标注 {{ quality.strata.unassigned.labeled }}，漏归类 {{ quality.strata.unassigned.missed }}。结果仅代表已标注样本。</p>
       <Card class="p-5"><h2 class="mb-2 text-sm font-medium text-ink-100">待核对反馈 · {{ total }} 条样本</h2>
         <div v-for="row in labels" :key="row.id" class="border-b border-ink-800 py-4 last:border-0">
           <p class="text-sm text-ink-200">{{ row.content }}</p><div class="mt-2 text-xs text-ink-500">系统预测：{{ nameOf(row.predictedProblemId) }} · {{ row.reviewedAt ? '已标注' : '待标注' }}</div>

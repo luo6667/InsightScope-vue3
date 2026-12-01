@@ -108,6 +108,7 @@ func (s Server) Router() *gin.Engine {
 	api.GET("/datasets/:id/problems", s.listProblems)
 	api.POST("/datasets/:id/problems", s.createProblem)
 	api.POST("/datasets/:id/problems/organize", s.organizeProblems)
+	api.POST("/datasets/:id/problems/suggestions/confirm", s.confirmProblemSuggestions)
 	api.GET("/datasets/:id/problems/unassigned", s.listUnassignedComments)
 	api.POST("/datasets/:id/classification-labels/sample", s.sampleClassification)
 	api.GET("/datasets/:id/classification-labels", s.listClassificationLabels)
@@ -118,6 +119,7 @@ func (s Server) Router() *gin.Engine {
 	api.PATCH("/datasets/:id/problems/:problemId", s.updateProblem)
 	api.POST("/datasets/:id/problems/:problemId/recurrence/dismiss", s.dismissRecurrence)
 	api.POST("/datasets/:id/problems/:problemId/comments", s.assignProblemComment)
+	api.POST("/datasets/:id/problems/:problemId/comments/batch", s.batchProblemComments)
 	api.DELETE("/datasets/:id/problems/:problemId/comments/:commentId", s.unassignProblemComment)
 	api.GET("/datasets/:id/problem-reports", s.listProblemReports)
 	api.POST("/datasets/:id/problem-reports", s.createProblemReport)
@@ -150,6 +152,7 @@ func (s Server) Router() *gin.Engine {
 	api.GET("/alerts/:id/context", s.getAlertContext)
 	api.PATCH("/alerts/:id/ack", s.ackAlert)
 	api.POST("/ai", s.streamAI)
+	api.POST("/problem-ai", s.streamProblemAI)
 	r.NoRoute(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api") {
 			s.requireSession(c)

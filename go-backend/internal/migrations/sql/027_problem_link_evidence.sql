@@ -1,0 +1,1 @@
+ALTER TABLE problem_comment_links ADD COLUMN source VARCHAR(16) NOT NULL DEFAULT 'legacy', ADD COLUMN evidence VARCHAR(500) NOT NULL DEFAULT '';

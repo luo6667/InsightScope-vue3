@@ -17,6 +17,8 @@ func TestAccountSessionRequiresCSRFForWrites(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	server, mock := writeTestServer(t)
 	server.AuthEnabled = true
+	var disconnected uint64
+	server.DisconnectUser = func(id uint64) { disconnected = id }
 	unauthorized := httptest.NewRecorder()
 	server.Router().ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, "/api/datasets", nil))
 	if unauthorized.Code != 401 {
@@ -66,6 +68,9 @@ func TestAccountSessionRequiresCSRFForWrites(t *testing.T) {
 	}
 	if got := authenticatedRequest(http.MethodPost, "/api/auth/logout", auth.CSRFToken(raw), true); got.Code != 204 {
 		t.Fatalf("logout: %d %s", got.Code, got.Body.String())
+	}
+	if disconnected != 7 {
+		t.Fatalf("logout disconnected user %d, want 7", disconnected)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

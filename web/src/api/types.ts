@@ -109,6 +109,8 @@ export interface ProblemComment {
   author: string
   platform?: string
   sourceUrl?: string
+  assignmentSource?: 'legacy' | 'manual' | 'rule' | 'ai'
+  assignmentEvidence?: string
   sentiment: Sentiment
   timestamp: string
 }

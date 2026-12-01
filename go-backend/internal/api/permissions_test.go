@@ -16,6 +16,8 @@ func TestDatasetPermissionRouteMatrix(t *testing.T) {
 		{"view", http.MethodGet, "/api/datasets/:id", permView},
 		{"edit", http.MethodPatch, "/api/datasets/:id/comments/:cid", permEdit},
 		{"problems", http.MethodPatch, "/api/datasets/:id/problems/:problemId", permProblems},
+		{"suggestions", http.MethodPost, "/api/datasets/:id/problems/suggestions/confirm", permProblems},
+		{"batch", http.MethodPost, "/api/datasets/:id/problems/:problemId/comments/batch", permProblems},
 		{"import", http.MethodPost, "/api/datasets/:id/import-batches", permImport},
 		{"analysis", http.MethodPost, "/api/datasets/:id/analysis", permAnalysis},
 		{"reports", http.MethodPost, "/api/datasets/:id/reports", permReports},
@@ -65,6 +67,10 @@ func testRouteSuffix(route string) string {
 		return "/comments/1"
 	case "/api/datasets/:id/problems/:problemId":
 		return "/problems/1"
+	case "/api/datasets/:id/problems/suggestions/confirm":
+		return "/problems/suggestions/confirm"
+	case "/api/datasets/:id/problems/:problemId/comments/batch":
+		return "/problems/1/comments/batch"
 	case "/api/datasets/:id/import-batches":
 		return "/import-batches"
 	case "/api/datasets/:id/analysis":

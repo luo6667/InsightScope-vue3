@@ -30,6 +30,7 @@ export async function streamChat(
   messages: ChatMessage[],
   onDelta: (text: string) => void,
   signal?: AbortSignal,
+  purpose: 'report' | 'problem' = 'report',
 ): Promise<string> {
   const base = cfg.baseUrl.trim().replace(/\/+$/, '')
   const key = cfg.apiKey.trim().replace(/\s+/g, '')
@@ -46,7 +47,7 @@ export async function streamChat(
   }
 
   const csrfToken = getCSRFToken()
-  const res = await fetch(apiUrl('/ai'), {
+  const res = await fetch(apiUrl(purpose === 'problem' ? '/problem-ai' : '/ai'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

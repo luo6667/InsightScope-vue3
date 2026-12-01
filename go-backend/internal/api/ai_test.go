@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/gin-gonic/gin"
+	"insightscope/go-backend/internal/data"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -32,10 +34,38 @@ func TestAIStreamPreservesSSEAndUserModel(t *testing.T) {
 	}
 }
 
+func TestProblemAIRequiresProblemPermission(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	server, mock := writeTestServer(t)
+	server.AuthEnabled = true
+	mock.ExpectQuery("SELECT count\\(\\*\\) FROM `dataset_permissions`").WithArgs(uint64(17), "9", permView).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	mock.ExpectQuery("SELECT count\\(\\*\\) FROM `dataset_permissions`").WithArgs(uint64(17), "9", permProblems).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	r := gin.New()
+	r.Use(func(c *gin.Context) { c.Set(currentUserKey, data.User{ID: 17, Role: "member"}) })
+	r.POST("/api/problem-ai", server.streamProblemAI)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/problem-ai", strings.NewReader(`{"datasetId":"9","baseUrl":"https://api.example.com/v1","apiKey":"key","model":"model","messages":[{"role":"user","content":"hello"}]}`)))
+	if w.Code != 403 {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAIStreamRejectsLocalURL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
 	(Server{}).Router().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/ai", strings.NewReader(`{"baseUrl":"http://127.0.0.1:3306","apiKey":"key","model":"model","messages":[{"role":"user","content":"hi"}]}`)))
+	if w.Code != 400 {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestProblemAIRejectsLocalURL(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	(Server{}).Router().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/problem-ai", strings.NewReader(`{"baseUrl":"http://127.0.0.1:3306","apiKey":"key","model":"model","messages":[{"role":"user","content":"hi"}]}`)))
 	if w.Code != 400 {
 		t.Fatalf("status %d: %s", w.Code, w.Body.String())
 	}

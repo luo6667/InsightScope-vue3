@@ -93,6 +93,9 @@ func (s Server) logout(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "退出失败"})
 		return
 	}
+	if user, ok := currentUser(c); ok && s.DisconnectUser != nil {
+		s.DisconnectUser(user.ID)
+	}
 	sessionCookie(c, "", -1)
 	c.Status(204)
 }

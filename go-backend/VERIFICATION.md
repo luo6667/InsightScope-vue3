@@ -1,5 +1,11 @@
 # Go 后端迁移验证记录
 
+单商品有限样本：运行 `python scripts/prepare_public_case.py --single-from-sample`，从已有的 1,500 条公开样本筛出商品 `6097668` 的 26 条评论，时间为 2018-06-11 至 2024-06-03，按时间拆成 13 条和 13 条，文件及来源清单保存在 `.local`。这不是该商品全部评论，不能据此推断归类准确率或真实修复效果；两批导入和重试尚需在隔离数据库验证。
+
+2026-12-01：检查了两批 CSV 的行数、商品 ID、来源 ID 唯一性、时间顺序和数据集 API 来源链接，均符合预期。`go test ./...` 通过，但未设置隔离数据库连接，依赖 MySQL 的集成用例被跳过。尝试启动原有隔离 MySQL 时服务未监听，数据库导入与重试未验证；未连接业务库。
+
+2026-12-01 后续验证：使用独立 MySQL 33307 的 `plfx_go_it` 和 Redis 16379，`TestFeedbackWorkflowMySQL`、`TestAccountAndProblemWorkflowMySQL`、`TestAsyncImportWorkflowMySQL` 均通过。新增 `TestPublicSingleProductSampleImport` 将上述 13+13 条真实样本导入独立测试集，重复导入第二批跳过 13 条，核对 26 条来源链接，测试完成后删除测试集。该测试使用快速批量导入接口，异步预检、重试及浏览器流程没有使用这批真实样本验证。
+
 验证日期：2026-11-21。写入式功能测试在独立的 `plfx_go_it` 测试库（端口 13306）和 Redis 测试实例（端口 16379）运行。测试库由原 Node Sequelize 模型建表，再执行 Go 的版本化迁移。原 `plfx` 数据库先备份，再执行只新增表的迁移与只读 API 核对。没有使用 Docker。
 
 | 检查 | 结果 |

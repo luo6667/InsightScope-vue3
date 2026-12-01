@@ -24,12 +24,9 @@ func problemTrendCounts(ctx context.Context, db *gorm.DB, card data.ProblemCard)
 		return trendWindow{}, trendWindow{}, "not_resolved", nil
 	}
 	window := 7 * 24 * time.Hour
-	count := func(from, to time.Time, post bool) (trendWindow, error) {
+	count := func(from, to time.Time) (trendWindow, error) {
 		query := db.WithContext(ctx).Model(&data.Comment{}).Joins("JOIN problem_comment_links pcl ON pcl.commentId = comments.id").
 			Where("pcl.problemId = ? AND comments.timestamp >= ? AND comments.timestamp < ?", card.ID, from, to)
-		if post {
-			query = query.Where("comments.createdAt > ?", *card.ResolvedAt)
-		}
 		var rows struct {
 			Total    int64
 			Negative int64
@@ -43,16 +40,16 @@ func problemTrendCounts(ctx context.Context, db *gorm.DB, card data.ProblemCard)
 		}
 		return result, nil
 	}
-	before, err := count(card.EffectiveAt.Add(-window), *card.EffectiveAt, false)
+	before, err := count(card.EffectiveAt.Add(-window), *card.EffectiveAt)
 	if err != nil {
 		return trendWindow{}, trendWindow{}, "", err
 	}
-	after, err := count(*card.EffectiveAt, card.EffectiveAt.Add(window), true)
+	after, err := count(*card.EffectiveAt, card.EffectiveAt.Add(window))
 	if err != nil {
 		return trendWindow{}, trendWindow{}, "", err
 	}
 	state := "complete"
-	if time.Now().UTC().Before(card.EffectiveAt.Add(window)) || time.Now().UTC().Before(card.ResolvedAt.Add(window)) {
+	if time.Now().UTC().Before(card.EffectiveAt.Add(window)) {
 		state = "observing"
 	}
 	if before.Total == 0 || after.Total == 0 {
@@ -82,7 +79,7 @@ func (s Server) problemTrend(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{"state": state, "effectiveAt": card.EffectiveAt, "resolvedAt": card.ResolvedAt,
 		"windowDays": 7, "before": before, "after": after,
-		"note": "仅显示观察到的反馈变化，不代表修复动作与变化存在因果关系"})
+		"note": "按评论发生时间统计，包含提前导入的历史评论；变化不代表因果关系。复发提示另按标记解决后新入库反馈触发。"})
 }
 
 func (s Server) dismissRecurrence(c *gin.Context) {

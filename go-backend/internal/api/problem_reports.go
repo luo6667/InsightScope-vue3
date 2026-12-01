@@ -121,6 +121,7 @@ func (s Server) createProblemReport(c *gin.Context) {
 				return
 			}
 			lines = append(lines, "实际生效时间："+card.EffectiveAt.Format(time.RFC3339))
+			lines = append(lines, "统计口径：按评论发生时间比较生效前后各 7 天，包含提前导入的历史评论；复发提示按标记解决后新入库反馈触发。")
 			if state == "complete" {
 				lines = append(lines, fmt.Sprintf("解决前后 7 天反馈趋势：%d 条 / 负面 %.1f%% → %d 条 / 负面 %.1f%%（观察结果，不代表因果关系）",
 					before.Total, before.NegativeRate*100, after.Total, after.NegativeRate*100))

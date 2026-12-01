@@ -21,8 +21,7 @@ func (s Server) sampleClassification(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "抽样失败"})
 		return
 	}
-	needed := 150 - int(count)
-	if needed < 1 {
+	if count >= 150 {
 		c.JSON(200, gin.H{"sampled": 0, "total": count})
 		return
 	}
@@ -30,13 +29,35 @@ func (s Server) sampleClassification(c *gin.Context) {
 		CommentID          uint64  `gorm:"column:commentId"`
 		PredictedProblemID *uint64 `gorm:"column:predictedProblemId"`
 	}
-	err := s.DB.WithContext(c).Table("comments").Select("comments.id AS commentId, pcl.problemId AS predictedProblemId").
-		Joins("LEFT JOIN problem_comment_links pcl ON pcl.commentId = comments.id").
-		Where("comments.datasetId = ? AND comments.id NOT IN (SELECT commentId FROM classification_labels)", datasetID).
-		Order("CRC32(CONCAT(CAST(comments.id AS CHAR), 'quality-sample'))").Limit(needed).Scan(&candidates).Error
-	if err != nil {
-		c.JSON(500, gin.H{"error": "抽样失败"})
-		return
+	for _, assigned := range []bool{true, false} {
+		var existing int64
+		q := s.DB.WithContext(c).Model(&data.ClassificationLabel{}).Where("datasetId = ?", datasetID)
+		condition := "predictedProblemId IS NULL"
+		linkCondition := "pcl.problemId IS NULL"
+		if assigned {
+			condition = "predictedProblemId IS NOT NULL"
+			linkCondition = "pcl.problemId IS NOT NULL"
+		}
+		if err := q.Where(condition).Count(&existing).Error; err != nil {
+			c.JSON(500, gin.H{"error": "抽样失败"})
+			return
+		}
+		needed := 75 - int(existing)
+		if needed <= 0 {
+			continue
+		}
+		var group []struct {
+			CommentID          uint64  `gorm:"column:commentId"`
+			PredictedProblemID *uint64 `gorm:"column:predictedProblemId"`
+		}
+		err := s.DB.WithContext(c).Table("comments").Select("comments.id AS commentId, pcl.problemId AS predictedProblemId").Joins("LEFT JOIN problem_comment_links pcl ON pcl.commentId = comments.id").
+			Where("comments.datasetId = ? AND comments.id NOT IN (SELECT commentId FROM classification_labels)", datasetID).Where(linkCondition).
+			Order("CRC32(CONCAT(CAST(comments.id AS CHAR), 'quality-sample'))").Limit(needed).Scan(&group).Error
+		if err != nil {
+			c.JSON(500, gin.H{"error": "抽样失败"})
+			return
+		}
+		candidates = append(candidates, group...)
 	}
 	added := 0
 	for _, row := range candidates {
@@ -149,18 +170,33 @@ func (s Server) classificationQuality(c *gin.Context) {
 		return
 	}
 	correct, positive, missed, wrong := 0, 0, 0, 0
+	type stratum struct {
+		Labeled int `json:"labeled"`
+		Correct int `json:"correct"`
+		Wrong   int `json:"wrong"`
+		Missed  int `json:"missed"`
+	}
+	assigned, unassigned := stratum{}, stratum{}
 	examples := make([]gin.H, 0, 20)
 	for _, row := range rows {
+		group := &unassigned
+		if row.PredictedProblemID != nil {
+			group = &assigned
+		}
+		group.Labeled++
 		if row.GoldProblemID != nil {
 			positive++
 		}
 		if row.GoldProblemID != nil && row.PredictedProblemID == nil {
 			missed++
+			group.Missed++
 		}
 		if sameOptionalID(row.GoldProblemID, row.PredictedProblemID) {
 			correct++
+			group.Correct++
 		} else {
 			wrong++
+			group.Wrong++
 			if len(examples) < 20 {
 				var comment data.Comment
 				_ = s.DB.WithContext(c).Select("content").First(&comment, row.CommentID).Error
@@ -170,12 +206,7 @@ func (s Server) classificationQuality(c *gin.Context) {
 		}
 	}
 	var accuracy, missRate any
-	if len(rows) > 0 {
-		accuracy = float64(correct) / float64(len(rows))
-	}
-	if positive > 0 {
-		missRate = float64(missed) / float64(positive)
-	}
+	// 分层样本的未加权比例不能代表总体准确率。
 	c.JSON(200, gin.H{"labeled": len(rows), "correct": correct, "wrong": wrong, "positive": positive,
-		"missed": missed, "accuracy": accuracy, "missRate": missRate, "examples": examples})
+		"missed": missed, "accuracy": accuracy, "missRate": missRate, "examples": examples, "method": "分层样本；未计算总体准确率", "strata": gin.H{"assigned": assigned, "unassigned": unassigned}})
 }

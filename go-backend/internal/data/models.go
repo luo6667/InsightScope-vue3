@@ -295,6 +295,8 @@ type ProblemCommentLink struct {
 	CommentID  uint64    `gorm:"column:commentId;primaryKey"`
 	ProblemID  uint64    `gorm:"column:problemId"`
 	AssignedAt time.Time `gorm:"column:assignedAt"`
+	Source     string    `gorm:"column:source"`
+	Evidence   string    `gorm:"column:evidence"`
 }
 
 func (ProblemCommentLink) TableName() string { return "problem_comment_links" }

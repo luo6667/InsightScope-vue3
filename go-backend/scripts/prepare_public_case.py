@@ -112,12 +112,45 @@ def single_product() -> None:
     print(f"商品 ID：{product_id}")
 
 
+def single_from_sample() -> None:
+    """Extract one product from the bounded public sample without claiming completeness."""
+    path = OUTPUT_DIR / "public-case-sample.csv"
+    if not path.exists():
+        raise SystemExit("请先运行默认模式下载多商品样本")
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        reader = csv.DictReader(source)
+        fields = reader.fieldnames
+        groups = defaultdict(list)
+        for row in reader:
+            groups[row["sourceId"].rsplit("-", 1)[0]].append(row)
+    if not groups:
+        raise SystemExit("样本没有可用商品")
+    product, rows = max(groups.items(), key=lambda item: (len(item[1]), item[0]))
+    rows.sort(key=lambda row: (row["timestamp"], row["sourceId"]))
+    if len(rows) < 2:
+        raise SystemExit("单商品评论不足以拆分两批")
+    split = len(rows) // 2
+    for number, batch in enumerate((rows[:split], rows[split:]), 1):
+        with (OUTPUT_DIR / f"public-case-single-sample-{number}.csv").open("w", encoding="utf-8-sig", newline="") as output:
+            writer = csv.DictWriter(output, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(batch)
+    manifest = {"source": SOURCE_URL, "license": "MIT (数据集声明)", "mode": "bounded-sample-single-product",
+                "productId": product, "rowCount": len(rows), "firstTime": rows[0]["timestamp"], "lastTime": rows[-1]["timestamp"],
+                "batchCounts": [split, len(rows) - split], "note": "从 1500 条多商品样本筛选，非该商品完整评论；仅验证导入，不证明归类效果或真实修复成效。"}
+    (OUTPUT_DIR / "public-case-single-sample.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(manifest, ensure_ascii=False))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="导出真实中文商品评论为 InsightScope CSV")
     parser.add_argument("--rows", type=int, default=1500, help="多商品样本条数，默认 1500")
     parser.add_argument("--single-product", action="store_true", help="下载完整数据集并选取一个商品（需要 datasets）")
+    parser.add_argument("--single-from-sample", action="store_true", help="从已有有限样本中选取单商品，生成按时间拆分的两批 CSV")
     args = parser.parse_args()
-    if args.single_product:
+    if args.single_from_sample:
+        single_from_sample()
+    elif args.single_product:
         single_product()
     elif not 1 <= args.rows <= 5000:
         parser.error("--rows 必须在 1–5000 之间")
