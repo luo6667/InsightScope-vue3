@@ -3,11 +3,13 @@ package api
 import (
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	mysqlDriver "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"insightscope/go-backend/internal/data"
@@ -67,12 +69,22 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 					return err
 				}
 			} else {
-				if err := lockProblemTypeCapacity(tx, datasetID); err != nil {
+				var dataset data.Dataset
+				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", datasetID).First(&dataset).Error; err != nil {
 					return err
 				}
-				card = data.ProblemCard{DatasetID: datasetID, Title: title, Status: "pending", Priority: "medium"}
-				if err := tx.Create(&card).Error; err != nil {
+				err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL AND title = ?", datasetID, title).First(&card).Error
+				if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 					return err
+				}
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					if err := lockProblemTypeCapacity(tx, datasetID); err != nil {
+						return err
+					}
+					card = data.ProblemCard{DatasetID: datasetID, Title: title, Status: "pending", Priority: "medium"}
+					if err := tx.Create(&card).Error; err != nil {
+						return err
+					}
 				}
 			}
 			if err := tx.Create(&data.ProblemCommentLink{CommentID: commentID, ProblemID: card.ID, AssignedAt: time.Now().UTC(), Source: "ai", Evidence: item.Reason}).Error; err != nil {
@@ -83,12 +95,18 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 		})
 		if err != nil {
 			message := "归类失败，请刷新后重试"
+			var mysqlErr *mysqlDriver.MySQLError
 			if errors.Is(err, errProblemTypeLimit) {
 				message = err.Error()
 			} else if errors.Is(err, gorm.ErrRecordNotFound) {
 				message = "评论或问题不存在"
 			} else if err.Error() == "评论已归类，请刷新后核对" {
 				message = err.Error()
+			} else if errors.As(err, &mysqlErr) && (mysqlErr.Number == 1054 || mysqlErr.Number == 1146) {
+				message = "数据库结构与当前版本不匹配，请执行数据库迁移并重启后端"
+				log.Printf("confirm problem suggestion: dataset=%s comment=%d database error: %v", datasetID, commentID, err)
+			} else {
+				log.Printf("confirm problem suggestion: dataset=%s comment=%d error: %v", datasetID, commentID, err)
 			}
 			results = append(results, gin.H{"commentId": item.CommentID, "ok": false, "error": message})
 			continue
