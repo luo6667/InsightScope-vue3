@@ -105,6 +105,7 @@ const importedDatasets = computed(() => datasets.value?.filter((d) => d.type ===
 type Preview = { id: string; totalCount: number; validCount: number; invalidCount: number; errors: string[]; samples: { row: number; content: string; author: string }[] }
 type ImportJob = { id: string; datasetId: string; status: string; totalCount: number; processedCount: number; addedCount: number; skippedCount: number; failedCount: number; errorMessage: string }
 const asyncFile = ref<File | null>(null)
+const asyncFileInput = ref<HTMLInputElement | null>(null)
 const asyncHeaders = ref<string[]>([])
 const asyncMapping = ref<Record<string, string>>({ content: '' })
 const asyncPreview = ref<Preview | null>(null)
@@ -353,8 +354,10 @@ const closeFields = () => {
         <Field v-if="asyncTarget === 'new'" label="产品名称"><Input v-model="asyncName" placeholder="例如：电商售后反馈" /></Field>
       </div>
       <div class="flex flex-wrap items-center gap-3">
-        <input type="file" accept=".csv,text/csv" class="block max-w-full text-xs text-ink-300" @change="selectAsyncFile" />
-        <Button variant="ghost" size="sm" @click="downloadCsvTemplate"><FileDown :size="13" />下载 CSV 模板</Button>
+        <input ref="asyncFileInput" type="file" accept=".csv,text/csv" class="sr-only" tabindex="-1" @change="selectAsyncFile" />
+        <Button variant="outline" size="sm" @click="asyncFileInput?.click()"><FileUp :size="13" />选择 CSV 文件</Button>
+        <span class="max-w-xs truncate text-xs text-ink-400">{{ asyncFile?.name || '尚未选择文件' }}</span>
+        <Button variant="outline" size="sm" @click="downloadCsvTemplate"><FileDown :size="13" />下载 CSV 模板</Button>
       </div>
       <div v-if="asyncHeaders.length" class="grid gap-3 sm:grid-cols-2">
         <Field v-for="field in mappingFields" :key="field.key" :label="field.label">

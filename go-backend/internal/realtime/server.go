@@ -1,10 +1,12 @@
 package realtime
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	sio "github.com/zishang520/socket.io/servers/socket/v3"
 	"github.com/zishang520/socket.io/v3/pkg/types"
@@ -29,7 +31,9 @@ func newServer(db *gorm.DB, accessToken string, origins []string, sessions bool)
 	server := sio.NewServer(nil, options)
 	server.Use(func(client *sio.Socket, next func(*sio.ExtendedError)) {
 		if sessions {
-			user, _, err := auth.Authenticate(client.Request().Request().Context(), db, client.Request().Request())
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			user, _, err := auth.Authenticate(ctx, db, client.Request().Request())
 			if err != nil {
 				next(sio.NewExtendedError("unauthorized", nil))
 				return

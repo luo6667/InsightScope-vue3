@@ -9,7 +9,7 @@
  * （承担 React Compiler 的记忆化语义：stats 不变则引用稳定）、query 的 data 是 Ref（脚本 .value / 模板自动解包）。
  */
 import { Radar } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { setSimSpeed, startSimulate, stopSimulate } from '@/api/api'
 import type { Alert, CommentRow } from '@/api/types'
@@ -35,6 +35,7 @@ import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
 import { useTheme } from '@/composables/useTheme'
 import { customDictKey } from '@/lib/customDict'
 import { errMsg } from '@/lib/errors'
+import { getSocket } from '@/lib/socket'
 
 function daysAgo(n: number): string {
   const d = new Date()
@@ -99,6 +100,27 @@ const alerts = ref<Alert[]>([])
 const simRunning = ref(false)
 const speed = ref(5)
 const simError = ref<string | null>(null)
+const socket = getSocket()
+const socketConnected = ref(socket.connected)
+const onSocketConnect = () => { socketConnected.value = true }
+const onSocketDisconnect = () => {
+  socketConnected.value = false
+  if (simRunning.value) simError.value = '实时连接已断开，评论暂时无法显示，正在尝试重连。'
+}
+const onSocketJoinError = (payload: { datasetId?: string; error?: string }) => {
+  if (payload.datasetId === datasetId.value) simError.value = payload.error || '实时连接无法订阅当前评论集'
+}
+onMounted(() => {
+  socket.on('connect', onSocketConnect)
+  socket.on('disconnect', onSocketDisconnect)
+  socket.on('join-error', onSocketJoinError)
+  socketConnected.value = socket.connected
+})
+onUnmounted(() => {
+  socket.off('connect', onSocketConnect)
+  socket.off('disconnect', onSocketDisconnect)
+  socket.off('join-error', onSocketJoinError)
+})
 const inflow = ref(0)
 const windowSentiments = ref<CommentRow['sentiment'][]>([])
 
@@ -174,6 +196,11 @@ const toggleSim = async () => {
       await stopSimulate(datasetId.value)
       simRunning.value = false
     } else {
+      if (!socketConnected.value) {
+        socket.connect()
+        simError.value = '实时连接尚未建立，请检查后端连接后重试。'
+        return
+      }
       const r = await startSimulate(datasetId.value, speed.value)
       simRunning.value = true
       speed.value = r.speed
