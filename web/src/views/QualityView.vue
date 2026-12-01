@@ -11,7 +11,8 @@ import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useDatasets } from '@/composables/useData'
 
 type Label = { id: string; commentId: string; content: string; predictedProblemId: number | null; goldProblemId: number | null; reviewedAt: string | null }
-type Quality = { labeled: number; correct: number; wrong: number; positive: number; missed: number; accuracy: number | null; missRate: number | null; examples: Label[]; strata: { assigned: { labeled: number; correct: number; wrong: number; missed: number }; unassigned: { labeled: number; correct: number; wrong: number; missed: number } } }
+type Quality = { labeled: number; correct: number; wrong: number; positive: number; missed: number; accuracy: number | null; missRate: number | null; examples: Label[]; confusion: Record<string, Record<string, number>>; strata: { assigned: { labeled: number; correct: number; wrong: number; missed: number }; unassigned: { labeled: number; correct: number; wrong: number; missed: number } } }
+const categories = [{ id: 'problem', label: '问题' }, { id: 'praise', label: '好评' }, { id: 'unassigned', label: '未归类' }, { id: 'unknown', label: '历史类型不可用' }]
 const { datasetId, setDatasetId } = useCurrentDataset()
 const { data: datasets } = useDatasets()
 const cards = ref<ProblemCard[]>([])
@@ -72,6 +73,7 @@ async function save(row: Label) {
         <Card class="p-4"><div class="text-xs text-ink-400">漏归类数 / 应归类样本</div><div class="mt-2 text-2xl font-semibold text-ink-100">{{ quality?.missed ?? 0 }} / {{ quality?.positive ?? 0 }}</div></Card>
       </div>
       <p v-if="quality" class="text-xs text-ink-400">已归类层：已标注 {{ quality.strata.assigned.labeled }}，错误 {{ quality.strata.assigned.wrong }}；未归类层：已标注 {{ quality.strata.unassigned.labeled }}，漏归类 {{ quality.strata.unassigned.missed }}。结果仅代表已标注样本。</p>
+      <Card v-if="quality" class="overflow-x-auto p-4"><h2 class="mb-2 text-sm font-medium">人工结果与系统预测</h2><table class="w-full text-left text-xs"><thead><tr><th class="p-2">人工标注 / 系统预测</th><th v-for="column in categories" :key="column.id" class="p-2">{{ column.label }}</th></tr></thead><tbody><tr v-for="row in categories" :key="row.id"><th class="p-2">{{ row.label }}</th><td v-for="column in categories" :key="column.id" class="p-2">{{ quality.confusion?.[row.id]?.[column.id] ?? 0 }}</td></tr></tbody></table><p class="mt-2 text-xs text-ink-400">仅统计已标注样本；问题类型之间的差异仍计入样本错误数。</p></Card>
       <Card class="p-5"><h2 class="mb-2 text-sm font-medium text-ink-100">待核对反馈 · {{ total }} 条样本</h2>
         <div v-for="row in labels" :key="row.id" class="border-b border-ink-800 py-4 last:border-0">
           <p class="text-sm text-ink-200">{{ row.content }}</p><div class="mt-2 text-xs text-ink-500">系统预测：{{ nameOf(row.predictedProblemId) }} · {{ row.reviewedAt ? '已标注' : '待标注' }}</div>

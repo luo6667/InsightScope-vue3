@@ -43,6 +43,10 @@ func (s Server) sampleClassification(c *gin.Context) {
 			return
 		}
 		needed := 75 - int(existing)
+		remaining := 150 - int(count) - len(candidates)
+		if needed > remaining {
+			needed = remaining
+		}
 		if needed <= 0 {
 			continue
 		}
@@ -169,6 +173,32 @@ func (s Server) classificationQuality(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "评估失败"})
 		return
 	}
+	var cards []data.ProblemCard
+	if err := s.DB.WithContext(c).Where("datasetId = ?", strconv.FormatUint(id, 10)).Find(&cards).Error; err != nil {
+		c.JSON(500, gin.H{"error": "评估失败"})
+		return
+	}
+	kinds := make(map[uint64]string, len(cards))
+	for _, card := range cards {
+		kinds[card.ID] = card.Kind
+	}
+	category := func(id *uint64) string {
+		if id == nil {
+			return "unassigned"
+		}
+		kind, ok := kinds[*id]
+		if !ok {
+			return "unknown"
+		}
+		if kind == "praise" {
+			return "praise"
+		}
+		return "problem"
+	}
+	confusion := map[string]map[string]int{}
+	for _, key := range []string{"problem", "praise", "unassigned", "unknown"} {
+		confusion[key] = map[string]int{"problem": 0, "praise": 0, "unassigned": 0, "unknown": 0}
+	}
 	correct, positive, missed, wrong := 0, 0, 0, 0
 	type stratum struct {
 		Labeled int `json:"labeled"`
@@ -179,6 +209,7 @@ func (s Server) classificationQuality(c *gin.Context) {
 	assigned, unassigned := stratum{}, stratum{}
 	examples := make([]gin.H, 0, 20)
 	for _, row := range rows {
+		confusion[category(row.GoldProblemID)][category(row.PredictedProblemID)]++
 		group := &unassigned
 		if row.PredictedProblemID != nil {
 			group = &assigned
@@ -208,5 +239,5 @@ func (s Server) classificationQuality(c *gin.Context) {
 	var accuracy, missRate any
 	// 分层样本的未加权比例不能代表总体准确率。
 	c.JSON(200, gin.H{"labeled": len(rows), "correct": correct, "wrong": wrong, "positive": positive,
-		"missed": missed, "accuracy": accuracy, "missRate": missRate, "examples": examples, "method": "分层样本；未计算总体准确率", "strata": gin.H{"assigned": assigned, "unassigned": unassigned}})
+		"missed": missed, "accuracy": accuracy, "missRate": missRate, "examples": examples, "method": "分层样本；未计算总体准确率", "strata": gin.H{"assigned": assigned, "unassigned": unassigned}, "confusion": confusion})
 }
