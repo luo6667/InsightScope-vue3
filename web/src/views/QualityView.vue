@@ -52,7 +52,13 @@ async function sample() {
 async function save(row: Label) {
   busy.value = true
   try {
-    await patch(`/datasets/${datasetId.value}/classification-labels/${row.id}`, { goldProblemId: choices.value[row.id] || null })
+    const id = datasetId.value
+    let gold = choices.value[row.id] || null
+    if (gold === '__praise') {
+      const result = await post<{ problem: ProblemCard }>(`/datasets/${id}/problems/praise`, {})
+      gold = result.problem.id
+    }
+    await patch(`/datasets/${id}/classification-labels/${row.id}`, { goldProblemId: gold })
     await reload()
     toast.success('标注已保存')
   } catch (error) { toast.error(error instanceof Error ? error.message : '保存失败') }
@@ -77,7 +83,7 @@ async function save(row: Label) {
       <Card class="p-5"><h2 class="mb-2 text-sm font-medium text-ink-100">待核对反馈 · {{ total }} 条样本</h2>
         <div v-for="row in labels" :key="row.id" class="border-b border-ink-800 py-4 last:border-0">
           <p class="text-sm text-ink-200">{{ row.content }}</p><div class="mt-2 text-xs text-ink-500">系统预测：{{ nameOf(row.predictedProblemId) }} · {{ row.reviewedAt ? '已标注' : '待标注' }}</div>
-          <div class="mt-3 flex flex-wrap items-center gap-2"><Select v-model="choices[row.id]" class="max-w-xs"><option value="">暂不归类</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></Select><Button size="sm" :disabled="busy" @click="save(row)">确认正确归属</Button></div>
+          <div class="mt-3 flex flex-wrap items-center gap-2"><Select v-model="choices[row.id]" class="max-w-xs"><option value="">暂不归类</option><option v-if="!cards.some((card) => card.kind === 'praise')" value="__praise">好评</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></Select><Button size="sm" :disabled="busy" @click="save(row)">确认正确归属</Button></div>
         </div>
         <div class="mt-4 flex items-center gap-3 text-xs text-ink-400">第 {{ page }} / {{ pages }} 页<Button size="sm" :disabled="page <= 1" @click="page--">上一页</Button><Button size="sm" :disabled="page >= pages" @click="page++">下一页</Button></div>
       </Card>

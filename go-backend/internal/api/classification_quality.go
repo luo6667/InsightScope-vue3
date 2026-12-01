@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"insightscope/go-backend/internal/data"
 )
@@ -16,65 +17,75 @@ func (s Server) sampleClassification(c *gin.Context) {
 		return
 	}
 	datasetID := strconv.FormatUint(id, 10)
-	var count int64
-	if err := s.DB.WithContext(c).Model(&data.ClassificationLabel{}).Where("datasetId = ?", datasetID).Count(&count).Error; err != nil {
-		c.JSON(500, gin.H{"error": "抽样失败"})
-		return
-	}
-	if count >= 150 {
-		c.JSON(200, gin.H{"sampled": 0, "total": count})
-		return
-	}
-	var candidates []struct {
-		CommentID          uint64  `gorm:"column:commentId"`
-		PredictedProblemID *uint64 `gorm:"column:predictedProblemId"`
-	}
-	for _, assigned := range []bool{true, false} {
-		var existing int64
-		q := s.DB.WithContext(c).Model(&data.ClassificationLabel{}).Where("datasetId = ?", datasetID)
-		condition := "predictedProblemId IS NULL"
-		linkCondition := "pcl.problemId IS NULL"
-		if assigned {
-			condition = "predictedProblemId IS NOT NULL"
-			linkCondition = "pcl.problemId IS NOT NULL"
+	added := 0
+	var total int64
+	err := s.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		var dataset data.Dataset
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", datasetID).First(&dataset).Error; err != nil {
+			return err
 		}
-		if err := q.Where(condition).Count(&existing).Error; err != nil {
-			c.JSON(500, gin.H{"error": "抽样失败"})
-			return
+		var count int64
+		if err := tx.Model(&data.ClassificationLabel{}).Where("datasetId = ?", datasetID).Count(&count).Error; err != nil {
+			return err
 		}
-		needed := 75 - int(existing)
-		remaining := 150 - int(count) - len(candidates)
-		if needed > remaining {
-			needed = remaining
+		if count >= 150 {
+			total = count
+			return nil
 		}
-		if needed <= 0 {
-			continue
-		}
-		var group []struct {
+		var candidates []struct {
 			CommentID          uint64  `gorm:"column:commentId"`
 			PredictedProblemID *uint64 `gorm:"column:predictedProblemId"`
 		}
-		err := s.DB.WithContext(c).Table("comments").Select("comments.id AS commentId, pcl.problemId AS predictedProblemId").Joins("LEFT JOIN problem_comment_links pcl ON pcl.commentId = comments.id").
-			Where("comments.datasetId = ? AND comments.id NOT IN (SELECT commentId FROM classification_labels)", datasetID).Where(linkCondition).
-			Order("CRC32(CONCAT(CAST(comments.id AS CHAR), 'quality-sample'))").Limit(needed).Scan(&group).Error
-		if err != nil {
-			c.JSON(500, gin.H{"error": "抽样失败"})
-			return
+		for _, assigned := range []bool{true, false} {
+			var existing int64
+			q := tx.Model(&data.ClassificationLabel{}).Where("datasetId = ?", datasetID)
+			condition := "predictedProblemId IS NULL"
+			linkCondition := "pcl.problemId IS NULL"
+			if assigned {
+				condition = "predictedProblemId IS NOT NULL"
+				linkCondition = "pcl.problemId IS NOT NULL"
+			}
+			if err := q.Where(condition).Count(&existing).Error; err != nil {
+				return err
+			}
+			needed := 75 - int(existing)
+			remaining := 150 - int(count) - len(candidates)
+			if needed > remaining {
+				needed = remaining
+			}
+			if needed <= 0 {
+				continue
+			}
+			var group []struct {
+				CommentID          uint64  `gorm:"column:commentId"`
+				PredictedProblemID *uint64 `gorm:"column:predictedProblemId"`
+			}
+			err := tx.Table("comments").Select("comments.id AS commentId, pcl.problemId AS predictedProblemId").Joins("LEFT JOIN problem_comment_links pcl ON pcl.commentId = comments.id").
+				Where("comments.datasetId = ? AND comments.id NOT IN (SELECT commentId FROM classification_labels)", datasetID).Where(linkCondition).
+				Order("CRC32(CONCAT(CAST(comments.id AS CHAR), 'quality-sample'))").Limit(needed).Scan(&group).Error
+			if err != nil {
+				return err
+			}
+			candidates = append(candidates, group...)
 		}
-		candidates = append(candidates, group...)
+		added = 0
+		for _, row := range candidates {
+			label := data.ClassificationLabel{DatasetID: datasetID, CommentID: row.CommentID, PredictedProblemID: row.PredictedProblemID}
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&label).Error; err != nil {
+				return err
+			}
+			if label.ID != 0 {
+				added++
+			}
+		}
+		total = count + int64(added)
+		return nil
+	})
+	if err != nil {
+		c.JSON(500, gin.H{"error": "抽样失败"})
+		return
 	}
-	added := 0
-	for _, row := range candidates {
-		label := data.ClassificationLabel{DatasetID: datasetID, CommentID: row.CommentID, PredictedProblemID: row.PredictedProblemID}
-		if err := s.DB.WithContext(c).Clauses(clause.OnConflict{DoNothing: true}).Create(&label).Error; err != nil {
-			c.JSON(500, gin.H{"error": "抽样失败"})
-			return
-		}
-		if label.ID != 0 {
-			added++
-		}
-	}
-	c.JSON(200, gin.H{"sampled": added, "total": count + int64(added)})
+	c.JSON(200, gin.H{"sampled": added, "total": total})
 }
 
 func (s Server) listClassificationLabels(c *gin.Context) {
@@ -98,14 +109,29 @@ func (s Server) listClassificationLabels(c *gin.Context) {
 		return
 	}
 	items := make([]gin.H, 0, len(rows))
+	ids := make([]uint64, 0, len(rows))
 	for _, row := range rows {
-		var comment data.Comment
-		if err := s.DB.WithContext(c).Select("id", "content").First(&comment, row.CommentID).Error; err != nil {
+		ids = append(ids, row.CommentID)
+	}
+	var comments []data.Comment
+	if len(ids) > 0 {
+		if err := s.DB.WithContext(c).Select("id", "content").Where("id IN ?", ids).Find(&comments).Error; err != nil {
+			c.JSON(500, gin.H{"error": "查询失败"})
+			return
+		}
+	}
+	byID := make(map[uint64]string, len(comments))
+	for _, comment := range comments {
+		byID[comment.ID] = comment.Content
+	}
+	for _, row := range rows {
+		content, found := byID[row.CommentID]
+		if !found {
 			c.JSON(500, gin.H{"error": "查询失败"})
 			return
 		}
 		items = append(items, gin.H{"id": strconv.FormatUint(row.ID, 10), "commentId": strconv.FormatUint(row.CommentID, 10),
-			"content": comment.Content, "predictedProblemId": row.PredictedProblemID, "goldProblemId": row.GoldProblemID,
+			"content": content, "predictedProblemId": row.PredictedProblemID, "goldProblemId": row.GoldProblemID,
 			"reviewedAt": row.ReviewedAt})
 	}
 	c.JSON(200, gin.H{"items": items, "total": total, "page": page})
