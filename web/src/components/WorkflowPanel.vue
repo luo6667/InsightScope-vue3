@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 
 import { get, post } from '@/api/client'
 import type { DatasetPermission } from '@/api/types'
+import ConfirmationDialog from '@/components/ConfirmationDialog.vue'
 import { Button, Card } from '@/components/ui'
 import { useDatasets } from '@/composables/useData'
 import { useWorkflow } from '@/composables/useWorkflow'
@@ -25,6 +26,7 @@ const busy = ref(false)
 const error = ref('')
 const showItems = ref(false)
 const page = ref(1)
+const pendingAction = ref<{ name: 'start' | 'stop'; datasetId: string; jobId?: string | number } | null>(null)
 type Result = { commentId: string; content: string; status: string; kind: string; reason: string; error: string }
 const { data: results } = useQuery({
   queryKey: computed(() => ['workflow-items', job.value?.id, page.value, job.value?.processed]),
@@ -39,7 +41,8 @@ const pct = computed(() => {
   if (!row) return 0
   return Math.min(100, Math.round((row.analysisDone + row.processed + (row.stage === 'done' ? 1 : 0)) / (row.total * 2 + 1) * 100))
 })
-watch(() => props.datasetId, () => { error.value = ''; showItems.value = false; page.value = 1 })
+watch(() => props.datasetId, () => { error.value = ''; showItems.value = false; page.value = 1; pendingAction.value = null })
+watch(canRun, allowed => { if (!allowed) pendingAction.value = null })
 watch(modelValidation, () => { error.value = '' })
 watch(() => job.value?.id, () => { page.value = 1 })
 watch(() => job.value?.status, (status, previous) => {
@@ -48,12 +51,11 @@ watch(() => job.value?.status, (status, previous) => {
     if (status && !['pending', 'running', 'paused'].includes(status)) window.dispatchEvent(new CustomEvent('insight:workflow-finished', { detail: props.datasetId }))
   }
 })
-async function action(name: string) {
+async function action(name: string, confirmed = false) {
   if (busy.value || !props.datasetId) return
   const config = modelValidation.value
   if ((name === 'start' || name === 'retry') && !config.success) { error.value = firstError(config.error); return }
-  if (name === 'start' && !window.confirm('将分析本次未归类评论，自动写入问题与好评并保存报告。运行期间相关修改将锁定，确认启动吗？')) return
-  if (name === 'stop' && !window.confirm('停止后保留已完成结果，不再生成本次最终报告，确定停止吗？')) return
+  if (!confirmed && (name === 'start' || name === 'stop')) { pendingAction.value = { name, datasetId: props.datasetId, jobId: job.value?.id }; return }
   const id = props.datasetId
   busy.value = true
   error.value = ''
@@ -62,6 +64,12 @@ async function action(name: string) {
     await post(name === 'start' ? `/datasets/${id}/workflows` : `/datasets/${id}/workflows/${job.value?.id}/${name}`, body)
     if (id === props.datasetId) await refetch()
   } catch (cause) { if (id === props.datasetId) error.value = errMsg(cause) } finally { busy.value = false }
+}
+function confirmAction() {
+  const pending = pendingAction.value
+  pendingAction.value = null
+  if (!pending || !canRun.value || pending.datasetId !== props.datasetId || (pending.name === 'stop' && pending.jobId !== job.value?.id) || (pending.name === 'start' && active.value)) return
+  void action(pending.name, true)
 }
 </script>
 
@@ -94,4 +102,5 @@ async function action(name: string) {
       </div>
     </template>
   </Card>
+  <ConfirmationDialog v-if="pendingAction" :title="pendingAction.name === 'start' ? '启动一键 AI 自动分析' : '停止自动分析'" :message="pendingAction.name === 'start' ? '将分析本次未归类评论，自动写入问题与好评并保存报告。\n运行期间相关修改将锁定；本次任务开始后新增的评论留到下次处理。' : '停止后保留已完成结果，不再生成本次最终报告。确认停止当前自动流程吗？'" :confirm-label="pendingAction.name === 'start' ? '确认启动' : '确认停止'" :danger="pendingAction.name === 'stop'" :on-confirm="confirmAction" :on-cancel="() => pendingAction = null" />
 </template>
