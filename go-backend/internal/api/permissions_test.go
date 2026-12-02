@@ -11,22 +11,34 @@ import (
 	"insightscope/go-backend/internal/data"
 )
 
-func TestReplayAdminRestrictionHasAccurateMessage(t *testing.T) {
-	for _, role := range []string{"admin", "member"} {
+func TestReplayRequiresDatasetViewPermission(t *testing.T) {
+	for _, tc := range []struct {
+		name, role string
+		view       bool
+		status     int
+	}{
+		{"admin", "admin", true, 204},
+		{"member_with_view", "member", true, 204},
+		{"member_without_view", "member", false, 403},
+	} {
 		for _, action := range []string{"start", "stop", "speed"} {
-			t.Run(role+"_"+action, func(t *testing.T) {
+			t.Run(tc.name+"_"+action, func(t *testing.T) {
 				server, mock := writeTestServer(t)
 				server.AuthEnabled = true
+				if tc.role == "member" {
+					count := 0
+					if tc.view {
+						count = 1
+					}
+					mock.ExpectQuery("SELECT count\\(\\*\\) FROM `dataset_permissions`").WithArgs(uint64(17), "9", permView).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(count))
+				}
 				r := gin.New()
-				r.Use(func(c *gin.Context) { c.Set(currentUserKey, data.User{ID: 17, Role: role}) }, server.authorizeDatasetRoute)
+				r.Use(func(c *gin.Context) { c.Set(currentUserKey, data.User{ID: 17, Role: tc.role}) }, server.authorizeDatasetRoute)
 				r.POST("/api/datasets/:id/simulate/"+action, func(c *gin.Context) { c.Status(204) })
 				w := httptest.NewRecorder()
 				r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/datasets/9/simulate/"+action, nil))
-				if role == "admin" && w.Code != 204 {
-					t.Fatalf("admin status=%d body=%s", w.Code, w.Body.String())
-				}
-				if role == "member" && (w.Code != 403 || !strings.Contains(w.Body.String(), "此操作仅管理员可执行") || strings.Contains(w.Body.String(), "管理账号")) {
-					t.Fatalf("member status=%d body=%s", w.Code, w.Body.String())
+				if w.Code != tc.status || strings.Contains(w.Body.String(), "管理员") {
+					t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 				}
 				if err := mock.ExpectationsWereMet(); err != nil {
 					t.Fatal(err)

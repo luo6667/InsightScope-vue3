@@ -76,8 +76,7 @@ func (s Server) authorizeDatasetRoute(c *gin.Context) {
 		case strings.Contains(path, "/import-batches"), strings.Contains(path, "/import-jobs"), strings.Contains(path, "/feed/"):
 			permission = permImport
 		case strings.Contains(path, "/simulate/"):
-			s.requireAdmin(c)
-			return
+			permission = permView
 		case strings.Contains(path, "/analysis") && method != http.MethodGet:
 			permission = permAnalysis
 		case strings.Contains(path, "/problem-reports") && method != http.MethodGet, strings.Contains(path, "/reports") && method != http.MethodGet:

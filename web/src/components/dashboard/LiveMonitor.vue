@@ -60,7 +60,7 @@ const speedModel = computed<string | number | undefined>({
           {{ simRunning ? '评论实时流入中' : canControl ? '待机，点击播放开始' : '监控数据只读' }}
         </span>
       </div>
-      <p v-if="!canControl" role="status" class="mt-2 text-xs text-ink-400">仅管理员可控制评论重放；当前账号可查看监控数据。</p>
+      <p v-if="!canControl" role="status" class="mt-2 text-xs text-ink-400">需要此评论集的查看权限才能控制评论重放。</p>
 
       <div class="mt-3 grid grid-cols-3 gap-2">
         <div class="rounded-lg border border-ink-800 bg-ink-950 px-3 py-2">

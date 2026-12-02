@@ -424,19 +424,43 @@ test('dashboard loads the deferred charts', async ({ page }) => {
   console.log(`Dashboard mock: charts visible after ${Date.now() - start} ms`)
 })
 
-test('members see replay restrictions before making a forbidden request', async ({ page }) => {
+test('members with dataset view permission can play, change speed, and stop replay', async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { user: { ...user, id: '2', role: 'member' }, csrfToken: 'test' } }))
   await page.route('**/api/datasets/7/stats**', route => route.fulfill({ json: { total: 2, analyzed: 2, sentiment: { pos: 1, neu: 0, neg: 1 }, topics: [], keywords: [], trend: [] } }))
   await page.route('**/api/datasets/7/comments**', route => route.fulfill({ json: { comments: [], total: 0, page: 1 } }))
-  let forbiddenRequests = 0
-  page.on('request', request => { if (request.url().includes('/simulate/')) forbiddenRequests++ })
+  await page.routeWebSocket('**/socket.io/**', socket => {
+    socket.send('0' + JSON.stringify({ sid: 'test-session', upgrades: [], pingInterval: 25000, pingTimeout: 20000, maxPayload: 1000000 }))
+    socket.onMessage(message => {
+      if (String(message).startsWith('40')) socket.send('40' + JSON.stringify({ sid: 'test-socket' }))
+      if (String(message) === '2') socket.send('3')
+    })
+  })
+  const actions: string[] = []
+  await page.route('**/api/datasets/7/simulate/*', route => {
+    const action = new URL(route.request().url()).pathname.split('/').at(-1)!
+    actions.push(action)
+    return route.fulfill({ json: { ok: true, total: 2, speed: action === 'speed' ? 10 : 5 } })
+  })
+  await page.goto('/dashboard?dataset=7')
+  await expect(page.getByRole('button', { name: '播放', exact: true })).toBeEnabled()
+  await expect(page.getByLabel('评论重放速度')).toBeEnabled()
+  await page.getByRole('button', { name: '播放', exact: true }).click()
+  await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible()
+  await page.getByLabel('评论重放速度').selectOption('10')
+  await page.getByRole('button', { name: '停止', exact: true }).click()
+  await expect(page.getByRole('button', { name: '播放', exact: true })).toBeVisible()
+  expect(actions).toEqual(['start', 'speed', 'stop'])
+})
+
+test('replay controls remain disabled without dataset view permission', async ({ page }) => {
+  await page.route('**/api/auth/status', route => route.fulfill({ json: { user: { ...user, id: '2', role: 'member' }, csrfToken: 'test' } }))
+  await page.route('**/api/datasets', route => route.fulfill({ json: { datasets: [{ id: '7', name: '测试评论集', permissions: [] }] } }))
+  await page.route('**/api/datasets/7/stats**', route => route.fulfill({ json: { total: 2, analyzed: 2, sentiment: { pos: 1, neu: 0, neg: 1 }, topics: [], keywords: [], trend: [] } }))
+  await page.route('**/api/datasets/7/comments**', route => route.fulfill({ json: { comments: [], total: 0, page: 1 } }))
   await page.goto('/dashboard?dataset=7')
   await expect(page.getByRole('button', { name: '播放', exact: true })).toBeDisabled()
   await expect(page.getByLabel('评论重放速度')).toBeDisabled()
-  await expect(page.getByText('仅管理员可控制评论重放；当前账号可查看监控数据。')).toBeVisible()
-  await expect(page.getByText('仅管理员可以管理账号')).toHaveCount(0)
-  await page.goto('/analysis?dataset=7')
-  expect(forbiddenRequests).toBe(0)
+  await expect(page.getByText('需要此评论集的查看权限才能控制评论重放。')).toBeVisible()
 })
 
 test('missing account model configuration explains disabled analysis without hiding history', async ({ page }) => {

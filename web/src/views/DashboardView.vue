@@ -32,7 +32,6 @@ import { useComments, useDatasets, useDatasetStats } from '@/composables/useData
 import { useDatasetSocket } from '@/composables/useDatasetSocket'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
 import { useTheme } from '@/composables/useTheme'
-import { getCurrentUser, SESSION_CHANGED_EVENT } from '@/lib/auth'
 import { customDictKey } from '@/lib/customDict'
 import { errMsg } from '@/lib/errors'
 import { getSocket } from '@/lib/socket'
@@ -102,9 +101,7 @@ const alerts = ref<Alert[]>([])
 const simRunning = ref(false)
 const speed = ref(5)
 const simError = ref<string | null>(null)
-const currentUser = ref(getCurrentUser())
-const canControlSimulation = computed(() => currentUser.value?.role === 'admin')
-const syncUser = () => { currentUser.value = getCurrentUser(); simError.value = null }
+const canControlSimulation = computed(() => datasets.value?.find(dataset => dataset.id === datasetId.value)?.permissions?.includes('view') ?? false)
 const socket = getSocket()
 const socketConnected = ref(socket.connected)
 const onSocketConnect = () => { socketConnected.value = true }
@@ -116,14 +113,12 @@ const onSocketJoinError = (payload: { datasetId?: string; error?: string }) => {
   if (payload.datasetId === datasetId.value) simError.value = payload.error || '实时连接无法订阅当前评论集'
 }
 onMounted(() => {
-  window.addEventListener(SESSION_CHANGED_EVENT, syncUser)
   socket.on('connect', onSocketConnect)
   socket.on('disconnect', onSocketDisconnect)
   socket.on('join-error', onSocketJoinError)
   socketConnected.value = socket.connected
 })
 onUnmounted(() => {
-  window.removeEventListener(SESSION_CHANGED_EVENT, syncUser)
   socket.off('connect', onSocketConnect)
   socket.off('disconnect', onSocketDisconnect)
   socket.off('join-error', onSocketJoinError)
