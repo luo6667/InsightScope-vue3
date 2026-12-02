@@ -1116,16 +1116,16 @@ v-if="canHandle"
                       class="text-accent-400 underline"
                       >外部原文</a
                     >
+                    <Button v-if="canHandle && category === 'problem'" size="sm" variant="outline" :disabled="interactionBusy" @click="moveComment(comment.id, 'praise')">移入好评</Button>
                     <Button
-v-if="canHandle"
+                      v-if="canHandle"
                       size="sm"
-                      variant="outline"
+                      variant="danger"
                       :disabled="interactionBusy"
                       @click="unassign(comment.id)"
                     >
                       移出
                     </Button>
-                    <Button v-if="canHandle && category === 'problem'" size="sm" variant="outline" :disabled="interactionBusy" @click="moveComment(comment.id, 'praise')">移入好评</Button>
                   </div>
                   <div v-if="canHandle && category === 'praise'" class="mt-2 flex gap-2"><select v-model="praiseMoveTarget" aria-label="选择问题类型" class="rounded-lg border border-ink-700 bg-ink-900 p-1"><option value="">选择问题类型</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></select><Button size="sm" variant="ghost" :disabled="interactionBusy || !praiseMoveTarget" @click="moveComment(comment.id, praiseMoveTarget)">移入问题</Button></div>
                 </div>
