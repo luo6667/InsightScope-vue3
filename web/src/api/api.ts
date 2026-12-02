@@ -187,16 +187,6 @@ export const cancelAnalysis = (datasetId: string) => post(`/datasets/${datasetId
 export const resetAnalysis = (datasetId: string) =>
   post<{ ok: boolean; reset: number }>(`/datasets/${datasetId}/analysis/reset`)
 
-// 实时模拟器
-export const startSimulate = (datasetId: string, speed?: number) =>
-  post<{ ok: boolean; total: number; speed: number }>(`/datasets/${datasetId}/simulate/start`, {
-    speed,
-  })
-export const stopSimulate = (datasetId: string) =>
-  post<{ ok: boolean }>(`/datasets/${datasetId}/simulate/stop`)
-export const setSimSpeed = (datasetId: string, speed: number) =>
-  post<{ ok: boolean; speed: number }>(`/datasets/${datasetId}/simulate/speed`, { speed })
-
 // 告警
 export const listRules = (datasetId?: string) =>
   get<{ rules: AlertRule[] }>('/alerts/rules', { datasetId }).then((r) => r.rules)

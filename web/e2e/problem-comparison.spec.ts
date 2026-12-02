@@ -16,6 +16,7 @@ test.beforeEach(async ({ page }) => {
     if (!url.pathname.startsWith('/api/')) return route.continue()
     if (url.pathname === '/api/auth/status') return route.fulfill({ json: { user: { id: '9', username: 'viewer', displayName: '只读员工', role: 'member', active: true }, csrfToken: 'test' } })
     if (url.pathname === '/api/datasets') return route.fulfill({ json: { datasets: [{ id: '7', name: '对比评论集', commentCount: 100, permissions: ['view'] }, { id: '8', name: '另一评论集', commentCount: 1, permissions: ['view'] }] } })
+    if (url.pathname.endsWith('/simulate')) return route.fulfill({ json: { generation: '', status: 'idle', revision: 0, speed: 5, total: 0, inflow: 0, windowCount: 0, windowAnalyzed: 0, windowNegRate: null, alertCount: 0, alerts: [], liveComments: [] } })
     if (url.pathname.endsWith('/problems')) return route.fulfill({ json: { problems: [problem, praise, other] } })
     if (url.pathname.endsWith('/stats')) return route.fulfill({ json: overall })
     if (url.pathname.endsWith('/comparison')) return route.fulfill({ json: result })

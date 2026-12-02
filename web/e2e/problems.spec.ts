@@ -20,6 +20,7 @@ test.beforeEach(async ({ page }) => {
     if (path === '/api/auth/status') return route.fulfill({ json: { user, csrfToken: 'test' } })
     if (path === '/api/datasets') return route.fulfill({ json: { datasets: [{ id: '7', name: '测试评论集', permissions: ['view', 'manage_problems'] }] } })
     if (path.endsWith('/classification-runs') && method === 'POST') return route.fulfill({ json: { run: { id: '1' } } })
+    if (path.endsWith('/simulate')) return route.fulfill({ json: { generation: '', status: 'idle', revision: 0, speed: 5, total: 0, inflow: 0, windowCount: 0, windowAnalyzed: 0, windowNegRate: null, alertCount: 0, alerts: [], liveComments: [] } })
     if (path === '/api/users') return route.fulfill({ json: { users: [user] } })
     if (path.endsWith('/analysis') && method === 'GET') return route.fulfill({ json: { job: null } })
     if (path.endsWith('/problems/unassigned')) return route.fulfill({ json: { comments, total: comments.length, page: 1 } })
@@ -578,32 +579,30 @@ test('settings remove the dictionary and dashboard explains saved AI keywords', 
   await expect(page.getByText('已分析评论暂未提取到关键词。')).toBeVisible()
 })
 
-test('members with dataset view permission can play, change speed, and stop replay', async ({ page }) => {
+test('members with dataset view permission can play, change speed, and pause replay', async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { user: { ...user, id: '2', role: 'member' }, csrfToken: 'test' } }))
   await page.route('**/api/datasets/7/stats**', route => route.fulfill({ json: { total: 2, analyzed: 2, sentiment: { pos: 1, neu: 0, neg: 1 }, topics: [], keywords: [], trend: [] } }))
   await page.route('**/api/datasets/7/comments**', route => route.fulfill({ json: { comments: [], total: 0, page: 1 } }))
-  await page.routeWebSocket('**/socket.io/**', socket => {
-    socket.send('0' + JSON.stringify({ sid: 'test-session', upgrades: [], pingInterval: 25000, pingTimeout: 20000, maxPayload: 1000000 }))
-    socket.onMessage(message => {
-      if (String(message).startsWith('40')) socket.send('40' + JSON.stringify({ sid: 'test-socket' }))
-      if (String(message) === '2') socket.send('3')
-    })
-  })
   const actions: string[] = []
-  await page.route('**/api/datasets/7/simulate/*', route => {
-    const action = new URL(route.request().url()).pathname.split('/').at(-1)!
+  let state = { generation: 'test-round', status: 'idle', revision: 0, speed: 5, total: 0, inflow: 0, windowCount: 0, windowAnalyzed: 0, windowNegRate: null, alertCount: 0, alerts: [], liveComments: [] }
+  await page.route('**/api/datasets/7/simulate**', route => {
+    if(route.request().method()==='GET') return route.fulfill({json:state})
+    const action=new URL(route.request().url()).pathname.split('/').at(-1)!
     actions.push(action)
-    return route.fulfill({ json: { ok: true, total: 2, speed: action === 'speed' ? 10 : 5 } })
+    if(action==='start')state={...state,status:'playing',total:2,revision:state.revision+1}
+    if(action==='pause')state={...state,status:'paused',revision:state.revision+1}
+    if(action==='speed')state={...state,speed:10,revision:state.revision+1}
+    return route.fulfill({json:state})
   })
   await page.goto('/dashboard?dataset=7')
   await expect(page.getByRole('button', { name: '播放', exact: true })).toBeEnabled()
   await expect(page.getByLabel('评论重放速度')).toBeEnabled()
   await page.getByRole('button', { name: '播放', exact: true }).click()
-  await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '暂停', exact: true })).toBeVisible()
   await page.getByLabel('评论重放速度').selectOption('10')
-  await page.getByRole('button', { name: '停止', exact: true }).click()
-  await expect(page.getByRole('button', { name: '播放', exact: true })).toBeVisible()
-  expect(actions).toEqual(['start', 'speed', 'stop'])
+  await page.getByRole('button', { name: '暂停', exact: true }).click()
+  await expect(page.getByRole('button', { name: '继续', exact: true })).toBeVisible()
+  expect(actions).toEqual(['start', 'speed', 'pause'])
 })
 
 test('replay controls remain disabled without dataset view permission', async ({ page }) => {

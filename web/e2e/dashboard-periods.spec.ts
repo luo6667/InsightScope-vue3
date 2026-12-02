@@ -12,7 +12,8 @@ for (const width of [1280, 390]) {
       if (!url.pathname.startsWith('/api/')) return route.continue()
       if (url.pathname === '/api/auth/status') return route.fulfill({ json: { user: { id: '1', username: 'test', displayName: '测试用户', role: 'admin', active: true }, csrfToken: 'test' } })
       if (url.pathname === '/api/datasets') return route.fulfill({ json: { datasets: [{ id: '7', name: '时段对比测试', permissions: ['view'] }] } })
-      if (url.pathname.endsWith('/problems')) return route.fulfill({ json: { problems: [] } })
+      if (url.pathname.endsWith('/simulate')) return route.fulfill({ json: { generation: '', status: 'idle', revision: 0, speed: 5, total: 0, inflow: 0, windowCount: 0, windowAnalyzed: 0, windowNegRate: null, alertCount: 0, alerts: [], liveComments: [] } })
+    if (url.pathname.endsWith('/problems')) return route.fulfill({ json: { problems: [] } })
       if (url.pathname.endsWith('/stats')) {
         const from = url.searchParams.get('from')
         const total = !from || from.startsWith('2026-10-01') ? 2 : from.startsWith('2026-08-01') ? 3 : 0
