@@ -132,13 +132,27 @@ const topicEvents = { click: onTopicClick }
             <div class="mb-2 text-xs font-medium text-ink-300">
               {{ rangeA.from }} ~ {{ rangeA.to }}（{{ statsA.total }} 条）
             </div>
-            <EChart :option="compareDonut(statsA, palette)" class="h-40" />
+            <div
+              v-if="statsA.total === 0"
+              role="status"
+              class="flex h-40 items-center justify-center px-3 text-center text-sm text-ink-400"
+            >
+              该时段暂无评论，请调整时间范围
+            </div>
+            <EChart v-else :option="compareDonut(statsA, palette)" class="h-40" />
           </div>
           <div class="rounded-xl border border-ink-800 bg-ink-950 p-3">
             <div class="mb-2 text-xs font-medium text-ink-300">
               {{ rangeB.from }} ~ {{ rangeB.to }}（{{ statsB.total }} 条）
             </div>
-            <EChart :option="compareDonut(statsB, palette)" class="h-40" />
+            <div
+              v-if="statsB.total === 0"
+              role="status"
+              class="flex h-40 items-center justify-center px-3 text-center text-sm text-ink-400"
+            >
+              该时段暂无评论，请调整时间范围
+            </div>
+            <EChart v-else :option="compareDonut(statsB, palette)" class="h-40" />
           </div>
         </div>
       </div>
