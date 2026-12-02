@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Activity, Bell, Pause, Play, RotateCcw, X } from 'lucide-vue-next'
 import { AnimatePresence, motion } from 'motion-v'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import type { ReplayComment, ReplaySnapshot } from '@/api/replay'
 import { Badge, Button, Card, CardHeader, Select } from '@/components/ui'
@@ -19,6 +19,17 @@ const props = defineProps<{
   onDismissAlert: (id: string) => void
   onRefresh: () => void
 }>()
+const arrivals = ref(0)
+watch(
+  () => props.state,
+  (next, previous) => {
+    arrivals.value =
+      next.generation === previous.generation
+        ? Math.min(Math.max(0, next.inflow - previous.inflow), next.liveComments.length)
+        : 0
+  },
+  { flush: 'sync' },
+)
 const speedModel = computed<string | number | undefined>({
   get: () => props.state.speed,
   set: (value) => props.onSpeedChange(Number(value)),
@@ -170,10 +181,7 @@ function sentiment(comment: ReplayComment): 'pos' | 'neu' | 'neg' | null {
           </button>
         </div>
       </div>
-      <div
-        class="mt-3 h-64 overflow-y-auto pr-1 [scrollbar-width:thin]"
-        aria-label="本轮已播放评论"
-      >
+      <div class="mt-3 h-64 overflow-hidden" aria-label="本轮已播放评论">
         <div
           v-if="!state.liveComments.length"
           class="flex h-full items-center justify-center text-[13px] text-ink-400"
@@ -186,13 +194,17 @@ function sentiment(comment: ReplayComment): 'pos' | 'neu' | 'neg' | null {
         </div>
         <AnimatePresence :initial="false">
           <motion.div
-            v-for="comment in state.liveComments"
+            v-for="(comment, index) in state.liveComments"
             :key="`${state.generation}:${comment.id}`"
-            :initial="{ opacity: 0, y: -8 }"
-            :animate="{ opacity: 1, y: 0 }"
-            :exit="{ opacity: 0 }"
-            :transition="{ duration: 0.15 }"
-            class="mb-1.5 flex items-start gap-2.5 rounded-lg border border-ink-800 bg-ink-950 px-3 py-2"
+            :layout="true"
+            :initial="{ opacity: 0, y: -10, height: 0 }"
+            :animate="{ opacity: 1, y: 0, height: 'auto' }"
+            :exit="{ opacity: 0, height: 0, marginTop: 0 }"
+            :transition="{
+              duration: 0.2,
+              delay: index < arrivals ? (arrivals - index - 1) * Math.min(0.1, 1 / state.speed) : 0,
+            }"
+            class="mb-1.5 flex items-start gap-2.5 overflow-hidden rounded-lg border border-ink-800 bg-ink-950 px-3 py-2"
           >
             <span
               class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"

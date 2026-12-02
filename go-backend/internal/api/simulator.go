@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"math"
 	"strconv"
 	"time"
@@ -15,7 +17,25 @@ import (
 	"insightscope/go-backend/internal/data"
 )
 
-type Simulator struct{ DB *gorm.DB }
+type replayPublisher interface {
+	PublishReplay(context.Context, string, string, any) error
+}
+
+type Simulator struct {
+	DB     *gorm.DB
+	Events replayPublisher
+}
+
+func (s *Simulator) publish(row data.ReplaySession, snapshot replaySnapshot) {
+	if s.Events == nil || row.UserID == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := s.Events.PublishReplay(ctx, row.DatasetID, strconv.FormatUint(row.UserID, 10), snapshot); err != nil {
+		log.Printf("[replay] live update unavailable for session=%d: %v", row.ID, err)
+	}
+}
 
 var errReplayConflict = errors.New("播放状态已变化，请刷新后重试")
 var errReplayEmpty = errors.New("评论集没有评论，无法重放")
@@ -222,7 +242,11 @@ func (s Server) controlSimulation(c *gin.Context, action string) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(200, replayView(row, state))
+	snapshot := replayView(row, state)
+	c.JSON(200, snapshot)
+	if action != "get" {
+		s.Simulator.publish(row, snapshot)
+	}
 	if launch {
 		go s.Simulator.run(row.ID, row.Generation, row.Owner, s.AuthEnabled)
 	}

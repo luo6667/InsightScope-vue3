@@ -97,7 +97,7 @@ func main() {
 	publisher := realtime.Publisher{Redis: redisClient}
 	server := api.Server{DB: db, AuthEnabled: true, RealtimeHandler: socket.ServeHandler(nil), DisconnectUser: func(id uint64) { socket.In(sio.Room("user:" + strconv.FormatUint(id, 10))).DisconnectSockets(true) }, CORSOrigins: origins,
 		Credentials: credentials, Queue: tasks.Client{Queue: queue}, WorkflowQueue: tasks.Client{Queue: queue, WorkflowInspector: asynq.NewInspectorFromRedisClient(redisClient)}, FeedQueue: tasks.Client{Queue: queue}, ImportQueue: tasks.Client{Queue: queue}, Events: publisher, FeedRedis: redisClient, StatsRedis: redisClient, Alerts: &alerts.Engine{DB: db, Events: publisher}, RateLimitPerMin: rateLimit, RedisPing: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }}
-	server.Simulator = &api.Simulator{DB: db}
+	server.Simulator = &api.Simulator{DB: db, Events: publisher}
 	if err := api.RecoverWorkflows(context.Background(), db, server.WorkflowQueue); err != nil {
 		log.Fatal("workflow recovery failed: ", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -17,15 +18,25 @@ var allowedEvents = map[string]bool{
 	"analysis:progress": true, "analysis:error": true, "analysis:reset": true,
 	"comment:stream": true, "alert:new": true, "feed:status": true,
 	"feed:error": true, "sim:status": true,
+	"replay:update": true,
 }
 
 type Event struct {
 	DatasetID string          `json:"datasetId"`
+	UserID    string          `json:"userId,omitempty"`
 	Name      string          `json:"name"`
 	Payload   json.RawMessage `json:"payload"`
 }
 
 func (e Event) valid() bool {
+	if e.Name == "replay:update" {
+		id, err := strconv.ParseUint(e.UserID, 10, 64)
+		if err != nil || id == 0 {
+			return false
+		}
+	} else if e.UserID != "" {
+		return false
+	}
 	if e.DatasetID == "" || len(e.DatasetID) > 64 || !allowedEvents[e.Name] || len(e.Payload) == 0 {
 		return false
 	}
@@ -41,11 +52,21 @@ func (e Event) valid() bool {
 type Publisher struct{ Redis *redis.Client }
 
 func (p Publisher) Publish(ctx context.Context, datasetID, name string, payload any) error {
+	return p.publish(ctx, Event{DatasetID: datasetID, Name: name}, payload)
+}
+
+// Replay updates use the authenticated user's room, never the shared dataset
+// room. The durable snapshot remains authoritative after a dropped connection.
+func (p Publisher) PublishReplay(ctx context.Context, datasetID, userID string, payload any) error {
+	return p.publish(ctx, Event{DatasetID: datasetID, UserID: userID, Name: "replay:update"}, payload)
+}
+
+func (p Publisher) publish(ctx context.Context, event Event, payload any) error {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	event := Event{DatasetID: datasetID, Name: name, Payload: encoded}
+	event.Payload = encoded
 	if !event.valid() {
 		return errors.New("invalid realtime event")
 	}
@@ -69,6 +90,10 @@ func (b Bus) forward(raw string) {
 	}
 	var payload any
 	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return
+	}
+	if event.Name == "replay:update" {
+		b.Socket.To(sio.Room("user:"+event.UserID)).Emit(event.Name, map[string]any{"datasetId": event.DatasetID, "userId": event.UserID, "snapshot": payload})
 		return
 	}
 	b.Socket.To(sio.Room("dataset:"+event.DatasetID)).Emit(event.Name, payload)

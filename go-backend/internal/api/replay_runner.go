@@ -35,6 +35,8 @@ func replayActorAllowed(tx *gorm.DB, row data.ReplaySession, authenticated bool)
 
 func (s *Simulator) tick(ctx context.Context, id uint64, generation, owner string, authenticated bool) (float64, bool, error) {
 	speed, active := 5.0, false
+	var committed data.ReplaySession
+	var snapshot replaySnapshot
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -116,8 +118,16 @@ func (s *Simulator) tick(ctx context.Context, id uint64, generation, owner strin
 			row.LeaseUntil = &lease
 			active = true
 		}
-		return tx.Save(&row).Error
+		if err := tx.Save(&row).Error; err != nil {
+			return err
+		}
+		committed = row
+		snapshot = replayView(row, state)
+		return nil
 	})
+	if err == nil && committed.ID != 0 {
+		s.publish(committed, snapshot)
+	}
 	return speed, active, err
 }
 
