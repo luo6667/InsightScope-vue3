@@ -15,6 +15,10 @@ type Quality = { labeled: number; correct: number; wrong: number; positive: numb
 const categories = [{ id: 'problem', label: '问题' }, { id: 'praise', label: '好评' }, { id: 'unassigned', label: '未归类' }, { id: 'unknown', label: '历史类型不可用' }]
 const { datasetId, setDatasetId } = useCurrentDataset()
 const { data: datasets } = useDatasets()
+const canLabel = computed(() => {
+  const permissions = datasets.value?.find(dataset => dataset.id === datasetId.value)?.permissions ?? []
+  return permissions.includes('view') && permissions.includes('manage_problems')
+})
 const cards = ref<ProblemCard[]>([])
 const labels = ref<Label[]>([])
 const quality = ref<Quality | null>(null)
@@ -41,6 +45,7 @@ watch(datasetId, () => { page.value = 1; void reload() }, { immediate: true })
 watch(page, () => { void reload() })
 
 async function sample() {
+  if (!canLabel.value || busy.value) return
   busy.value = true
   try {
     const result = await post<{ sampled: number }>(`/datasets/${datasetId.value}/classification-labels/sample`, {})
@@ -50,6 +55,7 @@ async function sample() {
   finally { busy.value = false }
 }
 async function save(row: Label) {
+  if (!canLabel.value || busy.value) return
   busy.value = true
   try {
     const id = datasetId.value
@@ -72,7 +78,8 @@ async function save(row: Label) {
       <template #extra><DatasetPicker :datasets="datasets" :dataset-id="datasetId" :on-change="setDatasetId" :show-count="false" /></template>
     </PageHeader>
     <template v-if="datasetId">
-      <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-xs text-ink-400">已归类与未归类各抽最多 75 条；预测结果在抽样时固定。分层样本未加权，不能代表总体比例。</p><Button :disabled="busy" @click="sample">分层抽取最多 150 条样本</Button></div>
+      <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-xs text-ink-400">已归类与未归类各抽最多 75 条；预测结果在抽样时固定。分层样本未加权，不能代表总体比例。</p><Button v-if="canLabel" :disabled="busy" @click="sample">分层抽取最多 150 条样本</Button></div>
+      <p v-if="!canLabel" class="text-sm text-ink-400">当前评论集仅可查看质检结果，抽样和标注需要“处理问题”权限。</p>
       <div class="grid gap-3 sm:grid-cols-3">
         <Card class="p-4"><div class="text-xs text-ink-400">已标注</div><div class="mt-2 text-2xl font-semibold text-ink-100">{{ quality?.labeled ?? 0 }}</div></Card>
         <Card class="p-4"><div class="text-xs text-ink-400">样本错误数 / 已标注</div><div class="mt-2 text-2xl font-semibold text-ink-100">{{ quality?.wrong ?? 0 }} / {{ quality?.labeled ?? 0 }}</div></Card>
@@ -83,7 +90,7 @@ async function save(row: Label) {
       <Card class="p-5"><h2 class="mb-2 text-sm font-medium text-ink-100">待核对反馈 · {{ total }} 条样本</h2>
         <div v-for="row in labels" :key="row.id" class="border-b border-ink-800 py-4 last:border-0">
           <p class="text-sm text-ink-200">{{ row.content }}</p><div class="mt-2 text-xs text-ink-500">系统预测：{{ nameOf(row.predictedProblemId) }} · {{ row.reviewedAt ? '已标注' : '待标注' }}</div>
-          <div class="mt-3 flex flex-wrap items-center gap-2"><Select v-model="choices[row.id]" class="max-w-xs"><option value="">暂不归类</option><option v-if="!cards.some((card) => card.kind === 'praise')" value="__praise">好评</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></Select><Button size="sm" :disabled="busy" @click="save(row)">确认正确归属</Button></div>
+          <div class="mt-3 flex flex-wrap items-center gap-2"><Select v-model="choices[row.id]" aria-label="人工标注归属" :disabled="!canLabel || busy" class="max-w-xs"><option value="">暂不归类</option><option v-if="!cards.some((card) => card.kind === 'praise')" value="__praise">好评</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></Select><Button v-if="canLabel" size="sm" :disabled="busy" @click="save(row)">确认正确归属</Button></div>
         </div>
         <div class="mt-4 flex items-center gap-3 text-xs text-ink-400">第 {{ page }} / {{ pages }} 页<Button size="sm" :disabled="page <= 1" @click="page--">上一页</Button><Button size="sm" :disabled="page >= pages" @click="page++">下一页</Button></div>
       </Card>
