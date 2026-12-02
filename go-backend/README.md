@@ -44,6 +44,10 @@ Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统�
 | `POST /api/datasets/:id/analysis/resume` | 恢复暂停任务并重新投递 |
 | `POST /api/datasets/:id/analysis/cancel` | 取消任务并清除加密凭据 |
 | `POST /api/datasets/:id/analysis/reset` | 清除任务与分析结果并发布重置事件 |
+| `POST /api/datasets/:id/workflows` | 使用模型配置启动固定未归类范围的自动分析、归类及报告任务 |
+| `GET /api/datasets/:id/workflows/current` | 最新自动任务、阶段、进度、失败数及报告引用，不返回敏感配置 |
+| `POST /api/datasets/:id/workflows/:workflowId/:action` | `pause`、`resume`、`stop`、`retry`；重试需重新提交模型配置 |
+| `GET /api/datasets/:id/workflows/:workflowId/items?page=1` | 每页 20 条固定范围内的逐条处理结果 |
 | `POST /api/datasets/:id/feed/start` | 启用定时抓取并立即抓取一次 |
 | `POST /api/datasets/:id/feed/stop` | 停止后续定时抓取 |
 | `POST /api/datasets/:id/feed/pull` | 立即抓取，返回新增条数及是否因互斥锁跳过 |
@@ -100,6 +104,12 @@ go run ./cmd/create-admin
 Socket.IO 采用 [zishang520/socket.io](https://github.com/zishang520/socket.io) 的 Go 服务端，保留 `join-dataset` / `leave-dataset` 和数据集房间；新连接通过个人会话 Cookie 鉴权。`internal/realtime` 中的旧客户端互通测试仍覆盖原协议。`CORS_ORIGIN` 可配置逗号分隔的允许来源。API 已订阅 Redis 实时事件频道并转发到数据集房间，后台分析 Worker 和抓取流程会发布进度及状态事件。
 
 Scheduler 每分钟投递到期的抓取任务，并从 MySQL 补投 Redis 中丢失的未完成分析任务。补投使用固定 Asynq 任务 ID，已有任务不会重复入队。
+
+一键自动分析使用 `workflow` 队列，启动时仅快照未归类评论；只分析其中尚未分析的评论，再自动归入问题或好评，最后保存 AI 总结与实际处理数量、原文引用。问题处理和智能分析页共用任务进度与控制。暂停会完成当前批次，停止会阻止后续写入并保留已完成结果；重试不重做成功项，不扩充评论范围。部分完成的历史报告保留，每次显式重试生成独立报告。未确定归类的评论留待人工处理。
+
+自动任务运行及暂停时，服务端拒绝独立分析、重置分析、手动归类、移动和类型修改等冲突操作；导入、读取、导出、人工质检和单独生成报告仍可用。独立报告会记录阶段性快照提示。创建及控制需要查看、分析、处理问题和生成报告四项权限，Worker 写入前重新检查发起人权限；凭据仅加密保存在 MySQL，终态清除，Redis 只有任务 ID。
+
+升级后需要先运行 `go run ./cmd/migrate` 应用 030、031 迁移，再重启 API、Worker、Scheduler（三者使用相同加密密钥）。可在 `go-backend` 执行 `.\stop.cmd` 后 `.\start.cmd`，启动脚本会先迁移。自动任务由 API、Worker 启动及 Scheduler 每分钟恢复；队列归档但数据库仍待执行的任务也会补投，重复 Worker 由 MySQL 连接锁互斥。
 
 Worker 已接入模型批量请求和单条兜底，按未分析评论恢复进度、事务写回成功结果，并在结束时清除加密凭据；暂停、取消、重置和数据集删除也会阻止旧 Worker 写回。同一分析任务由 Redis 持有者锁互斥，锁定期自动续租且仅持有者可释放，评论写回仍以数据库条件更新保证幂等。API 启动时会清理已结束任务的密文，并重新投递仍有密文的待处理或运行中任务，处理数据库提交后进程退出导致的漏投递。
 
