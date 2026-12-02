@@ -202,8 +202,8 @@ func TestAccountAndProblemWorkflowMySQL(t *testing.T) {
 	if result := call(http.MethodPatch, path, resolved, memberCookie, memberCSRF); result.Code != 200 {
 		t.Fatalf("resolve problem: %d %s", result.Code, result.Body.String())
 	}
-	if result := call(http.MethodGet, path+"/trend", "", memberCookie, ""); result.Code != 200 || !strings.Contains(result.Body.String(), "insufficient_data") {
-		t.Fatalf("trend: %d %s", result.Code, result.Body.String())
+	if result := call(http.MethodGet, path+"/trend", "", memberCookie, ""); result.Code != 404 {
+		t.Fatalf("removed trend route: %d %s", result.Code, result.Body.String())
 	}
 	if result := call(http.MethodPut, "/api/users/"+fmt.Sprint(memberID)+"/dataset-permissions", `{"grants":[]}`, adminCookie, adminCSRF); result.Code != 204 {
 		t.Fatalf("revoke: %d %s", result.Code, result.Body.String())

@@ -55,7 +55,7 @@ func (s Server) mergeProblems(c *gin.Context) {
 		if err := tx.Model(&data.ProblemCard{}).Where("mergedInto = ? AND datasetId = ?", source, datasetID).Update("mergedInto", target).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&data.ProblemCard{}).Where("id = ?", source).Update("mergedInto", target).Error; err != nil {
+		if err := tx.Model(&data.ProblemCard{}).Where("id = ?", source).Updates(map[string]any{"mergedInto": target, "recurrenceAt": nil, "recurrenceCommentId": nil}).Error; err != nil {
 			return err
 		}
 		assignee := "未指定"

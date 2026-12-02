@@ -212,13 +212,6 @@ const editAssigneeId = ref('')
 const editDueAt = ref('')
 const editEffectiveAt = ref('')
 const members = ref<SessionUser[]>([])
-type Trend = {
-  state: 'not_resolved' | 'observing' | 'insufficient_data' | 'complete'
-  before: { total: number; negativeRate: number }
-  after: { total: number; negativeRate: number }
-  note?: string
-}
-const trend = ref<Trend | null>(null)
 const memberName = (id: number | null) =>
   members.value.find((user) => Number(user.id) === id)?.displayName ?? (id ? '历史成员' : '未分配')
 const localDateTime = (value: string | null) => {
@@ -300,7 +293,6 @@ async function refreshUnassigned() {
 async function refreshDetail(resetForm = true) {
   if (!datasetId.value || !selectedId.value) {
     detail.value = null
-    trend.value = null
     return
   }
   const currentDataset = datasetId.value
@@ -318,7 +310,6 @@ async function refreshDetail(resetForm = true) {
     return
   }
   detail.value = result
-  trend.value = await get<Trend>(`/datasets/${currentDataset}/problems/${currentProblem}/trend`)
   if (resetForm) {
     editTitle.value = result.problem.title
     editStatus.value = result.problem.status
@@ -482,7 +473,6 @@ function switchCategory(value: 'problem' | 'praise') {
   selectedId.value = value === 'praise' ? praise.value?.id ?? '' : cards.value[0]?.id ?? ''
   detail.value = null
   activeTab.value = 'linked'
-  if (!selectedId.value) trend.value = null
 }
 async function moveComment(commentId: string, destination: 'praise' | string) {
   await act(async () => {
@@ -699,6 +689,7 @@ async function dismissRecurrence() {
     () =>
       post(`/datasets/${datasetId.value}/problems/${selectedId.value}/recurrence/dismiss`, {
         reason,
+        commentId: String(detail.value?.problem.recurrenceCommentId ?? ''),
       }),
     '已排除疑似复发',
   )
@@ -999,7 +990,7 @@ function selectCard(id: string) {
                 >修复实际生效时间
                 <Input v-model="editEffectiveAt" class="mt-1" type="datetime-local" />
                 <span class="mt-1 block text-ink-500"
-                  >解决前后指标以该时间分界；首次标记已解决时需要填写处理说明。</span
+                  >用于区分修复前后的新增反馈；首次标记已解决时需要填写处理说明。已解决为人工处理状态，不代表已验证修复效果。</span
                 >
               </label>
               <div v-if="detail.problem.note" class="mt-3 text-xs text-ink-400">
@@ -1017,9 +1008,10 @@ function selectCard(id: string) {
               </fieldset>
               <div
                 v-if="detail.problem.recurrenceAt"
+                role="status"
                 class="mt-4 rounded-lg border border-amber-700/60 bg-amber-500/5 p-3 text-xs text-amber-200"
               >
-                新反馈可能使这个问题复发。可将状态改为“处理中”并保存，或填写判断依据后排除。
+                修复后出现新增同类负面反馈，请核查。可将状态改为“处理中”并保存，或填写判断依据后排除当前待核查反馈。
                 <RouterLink
                   v-if="detail.problem.recurrenceCommentId"
                   :to="{
@@ -1038,33 +1030,6 @@ v-if="canHandle"
                   @click="dismissRecurrence"
                   >排除提示</Button
                 >
-              </div>
-              <div
-                v-if="detail.problem.status === 'resolved' && trend"
-                class="mt-5 border-t border-ink-800 pt-4"
-              >
-                <div class="text-xs font-medium text-ink-300">解决前后 7 天反馈趋势</div>
-                <div
-                  v-if="trend.state === 'complete'"
-                  class="mt-2 grid gap-2 text-xs text-ink-300 sm:grid-cols-2"
-                >
-                  <div class="rounded-lg bg-ink-900 p-3">
-                    解决前：{{ trend.before.total }} 条相关反馈 · 负面
-                    {{ Math.round(trend.before.negativeRate * 100) }}%
-                  </div>
-                  <div class="rounded-lg bg-ink-900 p-3">
-                    解决后：{{ trend.after.total }} 条新反馈 · 负面
-                    {{ Math.round(trend.after.negativeRate * 100) }}%
-                  </div>
-                </div>
-                <p v-else class="mt-2 text-xs text-ink-400">
-                  {{
-                    trend.state === 'observing'
-                      ? '观察中：解决后尚未满 7 天。'
-                      : '观察中：解决前或解决后的反馈样本不足。'
-                  }}
-                </p>
-                <p class="mt-2 text-xs text-ink-500">{{ trend.note }}</p>
               </div>
             </template>
             <div

@@ -23,7 +23,6 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/analysis') && method === 'GET') return route.fulfill({ json: { job: null } })
     if (path.endsWith('/problems/unassigned')) return route.fulfill({ json: { comments, total: comments.length, page: 1 } })
     if (path.endsWith('/problems') && method === 'GET') return route.fulfill({ json: { problems: cards } })
-    if (path.endsWith('/trend')) return route.fulfill({ json: { state: 'not_resolved' } })
     if (/\/problems\/\d+$/.test(path) && method === 'GET') return route.fulfill({ json: { problem: cards.find((card) => path.endsWith('/' + card.id)), comments: path.endsWith('/3') ? [comments[0]] : [], events: [], page: 1 } })
     if (path === '/api/problem-ai') {
       if (route.request().postDataJSON().messages[0].content.includes('检查问题类型')) {
@@ -41,6 +40,57 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/problems?dataset=7')
   await page.getByText('辅助操作', { exact: true }).click()
 })
+
+for (const width of [1280, 390]) {
+  test(`resolved issues show evidence without historical trend at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 860 })
+    let dismissed = false
+    let reopened = false
+    const trendRequests: string[] = []
+    const resolvedCard = () => ({ ...cards[0], status: reopened ? 'in_progress' : 'resolved', effectiveAt: '2026-11-20T00:00:00Z', resolvedAt: '2026-11-20T01:00:00Z', recurrenceAt: dismissed || reopened ? null : '2026-11-21T01:00:00Z', recurrenceCommentId: dismissed || reopened ? null : 10 })
+    page.on('request', request => { if (request.url().endsWith('/trend')) trendRequests.push(request.url()) })
+    await page.route('**/api/datasets/7/problems', route => route.fulfill({ json: { problems: [resolvedCard(), cards[1]] } }))
+    await page.route('**/api/datasets/7/problems/1**', async route => {
+      const path = new URL(route.request().url()).pathname
+      if (path.endsWith('/recurrence/dismiss')) {
+        expect(route.request().postDataJSON().reason).toBe('核查为旧版本反馈')
+        expect(route.request().postDataJSON().commentId).toBe('10')
+        dismissed = true
+        return route.fulfill({ json: { ok: true } })
+      }
+      if (route.request().method() === 'PATCH') {
+        expect(route.request().postDataJSON().status).toBe('in_progress')
+        reopened = true
+      }
+      return route.fulfill({ json: { problem: resolvedCard(), comments: [], events: [], page: 1 } })
+    })
+    await page.goto('/problems?dataset=7&problem=1')
+    const reminder = page.getByRole('status').filter({ hasText: '修复后出现新增同类负面反馈' })
+    await expect(reminder).toBeVisible()
+    await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue('resolved')
+    await expect(page.getByText('用于区分修复前后的新增反馈', { exact: false })).toBeVisible()
+    await expect(page.getByText('解决前后 7 天反馈趋势')).toHaveCount(0)
+    await expect(reminder.getByRole('link', { name: '查看证据' })).toHaveAttribute('href', /comment=10/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath(`reminder-${width}.png`), fullPage: true })
+    await reminder.getByRole('button', { name: '排除提示' }).click()
+    await expect(page.getByText('请先在备注中填写排除复发的依据')).toBeVisible()
+    await page.getByPlaceholder('记录处理依据或下一步动作；忽略时须说明原因').fill('核查为旧版本反馈')
+    await reminder.getByRole('button', { name: '排除提示' }).click()
+    await expect(reminder).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue('resolved')
+    dismissed = false
+    await page.reload()
+    await expect(reminder).toBeVisible()
+    await page.getByRole('combobox', { name: '状态', exact: true }).selectOption('in_progress')
+    await page.getByPlaceholder('记录处理依据或下一步动作；忽略时须说明原因').fill('确认仍有问题，重新处理')
+    await page.getByRole('button', { name: '保存处理记录' }).click()
+    await expect(reminder).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue('in_progress')
+    expect(trendRequests).toEqual([])
+    await page.screenshot({ path: testInfo.outputPath(`resolved-${width}.png`), fullPage: true })
+  })
+}
 
 test('AI suggestions support filtering, select all, and partial failures', async ({ page }) => {
   await page.getByRole('button', { name: 'AI 整理' }).click()

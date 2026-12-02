@@ -66,6 +66,10 @@ func (s Server) createProblemReport(c *gin.Context) {
 	lines := []string{fmt.Sprintf("# %s 用户反馈处理报告", dataset.Name), "", fmt.Sprintf("生成时间：%s", time.Now().UTC().Format(time.RFC3339)), "", "## 问题与处理进度", ""}
 	refs := make([]gin.H, 0)
 	for _, card := range cards {
+		if err := validateProblemRecurrence(s.DB.WithContext(c), &card); err != nil {
+			c.JSON(500, gin.H{"error": "新增反馈提醒查询失败"})
+			return
+		}
 		var count int64
 		if err := s.DB.WithContext(c).Model(&data.ProblemCommentLink{}).Where("problemId = ?", card.ID).Count(&count).Error; err != nil {
 			c.JSON(500, gin.H{"error": "服务器内部错误"})
@@ -115,19 +119,11 @@ func (s Server) createProblemReport(c *gin.Context) {
 			}
 		}
 		if card.EffectiveAt != nil && card.Status == "resolved" {
-			before, after, state, err := problemTrendCounts(c.Request.Context(), s.DB, card)
-			if err != nil {
-				c.JSON(500, gin.H{"error": "趋势查询失败"})
-				return
-			}
 			lines = append(lines, "实际生效时间："+card.EffectiveAt.Format(time.RFC3339))
-			lines = append(lines, "统计口径：按评论发生时间比较生效前后各 7 天，包含提前导入的历史评论；复发提示按标记解决后新入库反馈触发。")
-			if state == "complete" {
-				lines = append(lines, fmt.Sprintf("解决前后 7 天反馈趋势：%d 条 / 负面 %.1f%% → %d 条 / 负面 %.1f%%（观察结果，不代表因果关系）",
-					before.Total, before.NegativeRate*100, after.Total, after.NegativeRate*100))
-			} else {
-				lines = append(lines, "解决后趋势：观察中，尚无足够的新反馈或观察期未结束")
-			}
+			lines = append(lines, "已解决为人工处理状态，不代表已验证修复效果。")
+		}
+		if card.RecurrenceAt != nil && card.RecurrenceCommentID != nil {
+			lines = append(lines, fmt.Sprintf("待核查提醒：修复后出现新增同类负面反馈，评论 #%d；由人工确认是否重新处理。", *card.RecurrenceCommentID))
 		}
 		var comments []data.Comment
 		if err := s.DB.WithContext(c).Select("comments.*").Joins("JOIN problem_comment_links pcl ON pcl.commentId = comments.id").Joins("LEFT JOIN comment_origins co ON co.commentId = comments.id").Where("pcl.problemId = ?", card.ID).Order("(co.sourceUrl <> '') DESC, comments.timestamp DESC").Limit(3).Find(&comments).Error; err != nil {

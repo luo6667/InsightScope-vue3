@@ -90,6 +90,10 @@ func (s Server) listProblems(c *gin.Context) {
 		byID[count.ProblemID] = count
 	}
 	for _, card := range cards {
+		if err := validateProblemRecurrence(s.DB.WithContext(c), &card); err != nil {
+			c.JSON(500, gin.H{"error": "新增反馈提醒查询失败"})
+			return
+		}
 		count := byID[card.ID]
 		items = append(items, problemJSON(card, count.Total, count.Recent))
 	}
@@ -179,6 +183,10 @@ func (s Server) getProblem(c *gin.Context) {
 		return
 	}
 	var count int64
+	if err := validateProblemRecurrence(s.DB.WithContext(c), &card); err != nil {
+		c.JSON(500, gin.H{"error": "新增反馈提醒查询失败"})
+		return
+	}
 	if err := s.DB.WithContext(c).Model(&data.ProblemCommentLink{}).Where("problemId = ?", id).Count(&count).Error; err != nil {
 		c.JSON(500, gin.H{"error": "服务器内部错误"})
 		return
@@ -384,6 +392,9 @@ func (s Server) assignProblemComment(c *gin.Context) {
 		return
 	}
 	err = s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
+		if err := lockProblemDataset(tx, strconv.FormatUint(datasetID, 10)); err != nil {
+			return err
+		}
 		var card data.ProblemCard
 		var comment data.Comment
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", id, strconv.FormatUint(datasetID, 10)).First(&card).Error; err != nil {
@@ -392,9 +403,28 @@ func (s Server) assignProblemComment(c *gin.Context) {
 		if err := tx.Where("id = ? AND datasetId = ?", commentID, strconv.FormatUint(datasetID, 10)).First(&comment).Error; err != nil {
 			return err
 		}
+		var previous data.ProblemCommentLink
+		previousErr := tx.Where("commentId = ?", commentID).First(&previous).Error
+		if previousErr != nil && !errors.Is(previousErr, gorm.ErrRecordNotFound) {
+			return previousErr
+		}
 		link := data.ProblemCommentLink{CommentID: commentID, ProblemID: id, AssignedAt: time.Now().UTC(), Source: "manual"}
 		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "commentId"}}, DoUpdates: clause.AssignmentColumns([]string{"problemId", "assignedAt", "source", "evidence"})}).Create(&link).Error; err != nil {
 			return err
+		}
+		if previousErr == nil && previous.ProblemID != id {
+			var oldCard data.ProblemCard
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&oldCard, previous.ProblemID).Error; err != nil {
+				return err
+			}
+			if err := refreshProblemRecurrence(tx, &oldCard); err != nil {
+				return err
+			}
+		}
+		if previousErr != nil || previous.ProblemID != id {
+			if err := recordProblemRecurrence(tx, &card, comment, problemActor(c)); err != nil {
+				return err
+			}
 		}
 		return tx.Create(&data.ProblemEvent{ProblemID: id, Kind: "assign", Detail: fmt.Sprintf("关联评论 #%d", commentID), ActorID: problemActor(c)}).Error
 	})
@@ -430,6 +460,12 @@ func (s Server) unassignProblemComment(c *gin.Context) {
 	}
 	removed := false
 	err = s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
+		if err := lockProblemDataset(tx, strconv.FormatUint(datasetID, 10)); err != nil {
+			return err
+		}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&card, id).Error; err != nil {
+			return err
+		}
 		result := tx.Where("problemId = ? AND commentId = ?", id, commentID).Delete(&data.ProblemCommentLink{})
 		if result.Error != nil {
 			return result.Error
@@ -438,6 +474,9 @@ func (s Server) unassignProblemComment(c *gin.Context) {
 			return nil
 		}
 		removed = true
+		if err := refreshProblemRecurrence(tx, &card); err != nil {
+			return err
+		}
 		return tx.Create(&data.ProblemEvent{ProblemID: id, Kind: "unassign", Detail: fmt.Sprintf("移出评论 #%d", commentID), ActorID: problemActor(c)}).Error
 	})
 	if err != nil {

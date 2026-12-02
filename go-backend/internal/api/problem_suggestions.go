@@ -106,6 +106,9 @@ func (s Server) batchProblemComments(c *gin.Context) {
 			continue
 		}
 		err = s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
+			if err := lockProblemDataset(tx, strconv.FormatUint(datasetID, 10)); err != nil {
+				return err
+			}
 			var active data.ProblemCard
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", problemID, strconv.FormatUint(datasetID, 10)).First(&active).Error; err != nil {
 				return err
@@ -122,6 +125,9 @@ func (s Server) batchProblemComments(c *gin.Context) {
 				if result.RowsAffected == 0 {
 					return errors.New("评论已归类")
 				}
+				if err := recordProblemRecurrence(tx, &active, comment, problemActor(c)); err != nil {
+					return err
+				}
 			} else {
 				result := tx.Where("problemId = ? AND commentId = ?", problemID, id).Delete(&data.ProblemCommentLink{})
 				if result.Error != nil {
@@ -129,6 +135,9 @@ func (s Server) batchProblemComments(c *gin.Context) {
 				}
 				if result.RowsAffected == 0 {
 					return errors.New("评论未关联此问题")
+				}
+				if err := refreshProblemRecurrence(tx, &active); err != nil {
+					return err
 				}
 			}
 			return tx.Create(&data.ProblemEvent{ProblemID: problemID, Kind: body.Action, Detail: fmt.Sprintf("批量%s评论 #%d", map[string]string{"assign": "关联", "unassign": "移出"}[body.Action], id), ActorID: problemActor(c)}).Error
@@ -147,6 +156,9 @@ func (s Server) batchProblemComments(c *gin.Context) {
 }
 
 func linkSuggestion(tx *gorm.DB, datasetID string, commentID, problemID uint64, title string, item suggestionConfirmation, createdTitles map[string]uint64, actorID *uint64, source string, committedCardID *uint64) error {
+	if err := lockProblemDataset(tx, datasetID); err != nil {
+		return err
+	}
 	var comment data.Comment
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ?", commentID, datasetID).First(&comment).Error; err != nil {
 		return err
@@ -194,6 +206,9 @@ func linkSuggestion(tx *gorm.DB, datasetID string, commentID, problemID uint64, 
 		}
 	}
 	if err := tx.Create(&data.ProblemCommentLink{CommentID: commentID, ProblemID: card.ID, AssignedAt: time.Now().UTC(), Source: source, Evidence: item.Reason}).Error; err != nil {
+		return err
+	}
+	if err := recordProblemRecurrence(tx, &card, comment, actorID); err != nil {
 		return err
 	}
 	*committedCardID = card.ID
