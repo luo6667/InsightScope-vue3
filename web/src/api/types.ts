@@ -111,7 +111,7 @@ export interface ProblemComment {
   author: string
   platform?: string
   sourceUrl?: string
-  assignmentSource?: 'legacy' | 'manual' | 'rule' | 'ai'
+  assignmentSource?: 'legacy' | 'manual' | 'rule' | 'ai' | 'automation'
   assignmentEvidence?: string
   sentiment: Sentiment
   timestamp: string

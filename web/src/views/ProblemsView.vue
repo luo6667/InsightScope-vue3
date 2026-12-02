@@ -34,8 +34,10 @@ import {
   Select,
   Textarea,
 } from '@/components/ui'
+import WorkflowPanel from '@/components/WorkflowPanel.vue'
 import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useDatasets } from '@/composables/useData'
+import { useWorkflow } from '@/composables/useWorkflow'
 import { streamChat } from '@/lib/ai'
 import type { SessionUser } from '@/lib/auth'
 import { errMsg } from '@/lib/errors'
@@ -47,6 +49,8 @@ const router = useRouter()
 const { datasetId, setDatasetId } = useCurrentDataset()
 const { data: datasets } = useDatasets()
 const settings = useSettingsStore()
+const { active: workflowActive } = useWorkflow(datasetId)
+const interactionBusy = computed(() => busy.value || workflowActive.value)
 const category = ref<'problem' | 'praise'>('problem')
 const praise = ref<ProblemCard | null>(null)
 const praiseMoveTarget = ref('')
@@ -113,7 +117,7 @@ function trapSuggestionFocus(event: KeyboardEvent) {
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
 }
 const selectedComments = ref<string[]>([])
-const reviewFilter = ref<'all' | 'ai' | 'rule' | 'legacy'>('all')
+const reviewFilter = ref<'all' | 'ai' | 'automation' | 'rule' | 'legacy'>('all')
 const canHandle = computed(() => datasets.value?.find((row) => row.id === datasetId.value)?.permissions?.includes('manage_problems') ?? false)
 watch(
   datasets,
@@ -275,6 +279,11 @@ async function refreshAll(resetForm = true) {
   ])
   await refreshDetail(resetForm)
 }
+function onWorkflowFinished(event: Event) {
+  if ((event as CustomEvent<string>).detail === datasetId.value) void refreshAll().catch((cause) => { error.value = errMsg(cause) })
+}
+onMounted(() => window.addEventListener('insight:workflow-finished', onWorkflowFinished))
+onUnmounted(() => window.removeEventListener('insight:workflow-finished', onWorkflowFinished))
 watch(
   datasetId,
   async (id) => {
@@ -367,7 +376,7 @@ async function act(
   resetForm = true,
   toastId?: string,
 ) {
-  if (busy.value) return
+  if (busy.value || workflowActive.value) return
   busy.value = true
   error.value = ''
   try {
@@ -407,7 +416,7 @@ async function moveComment(commentId: string, destination: 'praise' | string) {
   }, '评论已移动', false)
 }
 async function suggestProblems(retry = false) {
-  if (aiBusy.value) return
+  if (aiBusy.value || workflowActive.value) return
   const id = datasetId.value
   if (!retry) {
     analysisComments.value = [...unassigned.value]
@@ -469,7 +478,7 @@ async function suggestProblems(retry = false) {
 async function confirmSuggestions() {
   const id = datasetId.value
   const chosen = suggestions.value.filter((item) => item.selected)
-  if (!chosen.length || aiBusy.value) return
+  if (!chosen.length || aiBusy.value || workflowActive.value) return
   const missingType = chosen.filter((item) => !item.problemId && !item.newTitle.trim())
   if (missingType.length) {
     for (const item of missingType) item.error = '请选择已有类型或输入新类型名称'
@@ -492,7 +501,7 @@ async function confirmSuggestions() {
   } catch (e) { if (datasetId.value === id) aiError.value = errMsg(e) } finally { aiBusy.value = false }
 }
 async function suggestMerge() {
-  if (mergeBusy.value || cards.value.length < 2) return
+  if (mergeBusy.value || workflowActive.value || cards.value.length < 2) return
   const id = datasetId.value
   mergeBusy.value = true
   mergeError.value = ''
@@ -637,6 +646,8 @@ function selectCard(id: string) {
       </template>
     </EmptyState>
     <template v-else>
+      <WorkflowPanel :dataset-id="datasetId" />
+      <RouterLink v-if="workflowActive" :to="{ path: '/analysis', query: { dataset: datasetId }, hash: '#workflow-task' }" class="text-sm text-accent-500 underline">正在自动处理中 · 查看任务</RouterLink>
       <div
         v-if="datasets?.find((row) => row.id === datasetId)?.type === 'synthetic'"
         class="mt-4 rounded-lg border border-amber-800/60 bg-amber-500/5 p-3 text-xs text-amber-300"
@@ -670,7 +681,7 @@ function selectCard(id: string) {
             v-if="comment.problemId === '0' && selectedId && canHandle"
             size="sm"
             variant="ghost"
-            :disabled="busy"
+            :disabled="interactionBusy"
             @click="assign(comment.id)"
             >归入当前问题</Button
           >
@@ -683,21 +694,23 @@ function selectCard(id: string) {
           placeholder="新问题名称，如 登录后闪退"
           @keyup.enter="addCard"
         />
-        <Button v-if="canHandle" size="sm" :disabled="busy || !newTitle.trim()" @click="addCard"
+        <Button v-if="canHandle" size="sm" :disabled="interactionBusy || !newTitle.trim()" @click="addCard"
           ><Plus :size="14" />创建问题</Button
         >
-        <Button v-if="canHandle" size="sm" variant="outline" :disabled="aiBusy || !unassigned.length" @click="suggestProblems(false)">
+        <details v-if="canHandle"><summary class="cursor-pointer text-sm text-ink-400">辅助操作</summary>
+        <Button class="mt-2" size="sm" variant="outline" :disabled="aiBusy || workflowActive || !unassigned.length" @click="suggestProblems(false)">
           {{ aiBusy ? 'AI 处理中…' : 'AI 辅助归类当前页' }}
         </Button>
-        <span class="text-xs text-ink-500">AI 建议需确认后才会归类</span>
+        <span class="ml-2 text-xs text-ink-500">辅助归类建议需确认后才会写入</span>
+        </details>
       </div>
       <div v-if="canHandle && cards.length >= 2" class="mt-3 flex flex-wrap items-center gap-2 text-sm">
         <span class="text-ink-400">类型 {{ cards.length }}/10</span>
         <select v-model="mergeSource" aria-label="选择要合并的类型" class="rounded-lg border border-ink-700 bg-ink-900 p-2"><option value="">选择要合并的类型</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></select>
         <span>合并到</span>
         <select v-model="mergeTarget" aria-label="选择保留的类型" class="rounded-lg border border-ink-700 bg-ink-900 p-2"><option value="">选择保留的类型</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></select>
-        <Button size="sm" variant="outline" :disabled="mergeBusy" @click="suggestMerge">AI 建议合并</Button>
-        <Button size="sm" :disabled="mergeBusy || !mergeSource || !mergeTarget || mergeSource === mergeTarget" @click="mergeTypes">确认合并</Button>
+        <Button size="sm" variant="outline" :disabled="mergeBusy || workflowActive" @click="suggestMerge">AI 建议合并</Button>
+        <Button size="sm" :disabled="mergeBusy || workflowActive || !mergeSource || !mergeTarget || mergeSource === mergeTarget" @click="mergeTypes">确认合并</Button>
         <p v-if="mergeReason" class="w-full text-xs text-ink-400">{{ mergeReason }}</p><p v-if="mergeError" class="w-full text-xs text-red-400">{{ mergeError }}</p>
       </div>
       <Teleport to="body">
@@ -732,7 +745,7 @@ function selectCard(id: string) {
           <p v-if="item.error" class="mt-1 text-xs text-red-400">{{ item.error }}</p>
         </div>
         </div>
-        <div class="mt-3 flex gap-2"><Button v-if="suggestions.length" size="sm" :disabled="aiBusy || !suggestions.some((item) => item.selected)" @click="confirmSuggestions">确认勾选的建议</Button><Button v-if="analysisComments.some((comment) => !suggestions.some((item) => item.commentId === comment.id))" size="sm" variant="outline" :disabled="aiBusy" @click="suggestProblems(true)">重试未完成项</Button></div>
+        <div class="mt-3 flex gap-2"><Button v-if="suggestions.length" size="sm" :disabled="aiBusy || workflowActive || !suggestions.some((item) => item.selected)" @click="confirmSuggestions">确认勾选的建议</Button><Button v-if="analysisComments.some((comment) => !suggestions.some((item) => item.commentId === comment.id))" size="sm" variant="outline" :disabled="aiBusy" @click="suggestProblems(true)">重试未完成项</Button></div>
         </template>
       </Card>
       </div>
@@ -783,6 +796,7 @@ function selectCard(id: string) {
         <div class="space-y-4">
           <Card class="p-5 lg:min-h-[470px]">
             <template v-if="detail && category === 'problem'">
+              <fieldset :disabled="workflowActive" class="min-w-0">
               <div class="grid gap-3 sm:grid-cols-[1fr_150px_130px]">
                 <label class="text-xs text-ink-400"
                   >问题名称<Input v-model="editTitle" class="mt-1"
@@ -838,9 +852,10 @@ function selectCard(id: string) {
                 :rows="2"
                 placeholder="记录处理依据或下一步动作；忽略时须说明原因"
               />
-              <Button v-if="canHandle" size="sm" class="mt-3" :disabled="busy" @click="saveCard"
+              <Button v-if="canHandle" size="sm" class="mt-3" :disabled="interactionBusy" @click="saveCard"
                 >保存处理记录</Button
               >
+              </fieldset>
               <div
                 v-if="detail.problem.recurrenceAt"
                 class="mt-4 rounded-lg border border-amber-700/60 bg-amber-500/5 p-3 text-xs text-amber-200"
@@ -860,7 +875,7 @@ v-if="canHandle"
                   size="sm"
                   variant="ghost"
                   class="ml-2"
-                  :disabled="busy"
+                  :disabled="interactionBusy"
                   @click="dismissRecurrence"
                   >排除提示</Button
                 >
@@ -928,13 +943,13 @@ v-if="canHandle"
               <div v-if="canHandle && selectedId && activeTab !== 'history'" class="mb-2 flex items-center gap-2 text-xs text-ink-400">
                 <label class="flex items-center gap-2"><input type="checkbox" :checked="allPageSelected" :disabled="!currentPageComments.length" @change="togglePageSelection" />全选当前页</label>
                 <span>已选 {{ selectedComments.length }} 条</span>
-                <Button size="sm" :disabled="busy || !selectedComments.length" @click="batchComments(activeTab === 'linked' ? 'unassign' : 'assign')">{{ activeTab === 'linked' ? '批量移出' : '批量归入' }}</Button>
+                <Button size="sm" :disabled="interactionBusy || !selectedComments.length" @click="batchComments(activeTab === 'linked' ? 'unassign' : 'assign')">{{ activeTab === 'linked' ? '批量移出' : '批量归入' }}</Button>
               </div>
               <p v-if="category === 'praise' && !detail" class="text-sm text-ink-400">暂无好评；确认 AI 好评建议后会显示在这里。</p>
               <template v-else-if="activeTab === 'linked' && detail">
                 <label class="mb-2 flex items-center gap-2 text-xs text-ink-400">当前页归类来源
                   <select v-model="reviewFilter" class="rounded-lg border border-ink-700 bg-ink-900 p-1 text-ink-100">
-                    <option value="all">全部</option><option value="ai">AI 建议</option><option value="rule">规则整理</option><option value="legacy">历史无依据</option>
+                    <option value="all">全部</option><option value="ai">AI 建议</option><option value="automation">AI 自动流程</option><option value="rule">规则整理</option><option value="legacy">历史无依据</option>
                   </select>
                 </label>
                 <p v-if="!detail.comments.length" class="text-sm text-ink-400">暂无关联评论。</p>
@@ -948,7 +963,7 @@ v-if="canHandle"
                   <div :class="expandedComments.has(comment.id) ? '' : 'line-clamp-2'">
                     {{ comment.content }}
                   </div>
-                  <p class="mt-1 text-xs text-ink-500">{{ comment.assignmentSource === 'ai' ? 'AI 建议经人工确认' : comment.assignmentSource === 'rule' ? '规则整理' : comment.assignmentSource === 'manual' ? '人工归类' : '历史记录无依据' }}<template v-if="comment.assignmentEvidence">：{{ comment.assignmentEvidence }}</template></p>
+                  <p class="mt-1 text-xs text-ink-500">{{ comment.assignmentSource === 'automation' ? 'AI 自动流程归类' : comment.assignmentSource === 'ai' ? 'AI 建议经人工确认' : comment.assignmentSource === 'rule' ? '规则整理' : comment.assignmentSource === 'manual' ? '人工归类' : '历史记录无依据' }}<template v-if="comment.assignmentEvidence">：{{ comment.assignmentEvidence }}</template></p>
                   <button
                     v-if="comment.content.length > 60"
                     type="button"
@@ -978,14 +993,14 @@ v-if="canHandle"
                     <button
 v-if="canHandle"
                       class="ml-auto hover:text-red-400"
-                      :disabled="busy"
+                      :disabled="interactionBusy"
                       @click="unassign(comment.id)"
                     >
                       移出
                     </button>
                   </div>
-                  <Button v-if="canHandle && category === 'problem'" size="sm" variant="ghost" :disabled="busy" @click="moveComment(comment.id, 'praise')">移入好评</Button>
-                  <div v-if="canHandle && category === 'praise'" class="mt-2 flex gap-2"><select v-model="praiseMoveTarget" aria-label="选择问题类型" class="rounded-lg border border-ink-700 bg-ink-900 p-1"><option value="">选择问题类型</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></select><Button size="sm" variant="ghost" :disabled="busy || !praiseMoveTarget" @click="moveComment(comment.id, praiseMoveTarget)">移入问题</Button></div>
+                  <Button v-if="canHandle && category === 'problem'" size="sm" variant="ghost" :disabled="interactionBusy" @click="moveComment(comment.id, 'praise')">移入好评</Button>
+                  <div v-if="canHandle && category === 'praise'" class="mt-2 flex gap-2"><select v-model="praiseMoveTarget" aria-label="选择问题类型" class="rounded-lg border border-ink-700 bg-ink-900 p-1"><option value="">选择问题类型</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></select><Button size="sm" variant="ghost" :disabled="interactionBusy || !praiseMoveTarget" @click="moveComment(comment.id, praiseMoveTarget)">移入问题</Button></div>
                 </div>
                 <div
                   v-if="detail.problem.commentCount > 20"
@@ -1038,7 +1053,7 @@ v-if="canHandle"
 v-if="canHandle"
                     size="sm"
                     variant="ghost"
-                    :disabled="busy || !selectedId"
+                    :disabled="interactionBusy || !selectedId"
                     @click="assign(comment.id)"
                     ><ArrowRight :size="12" />归入当前问题</Button
                   >

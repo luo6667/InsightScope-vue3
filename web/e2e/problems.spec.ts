@@ -19,6 +19,7 @@ test.beforeEach(async ({ page }) => {
     if (path === '/api/auth/status') return route.fulfill({ json: { user, csrfToken: 'test' } })
     if (path === '/api/datasets') return route.fulfill({ json: { datasets: [{ id: '7', name: '测试评论集', permissions: ['view', 'manage_problems'] }] } })
     if (path === '/api/users') return route.fulfill({ json: { users: [user] } })
+    if (path.endsWith('/analysis') && method === 'GET') return route.fulfill({ json: { job: null } })
     if (path.endsWith('/problems/unassigned')) return route.fulfill({ json: { comments, total: comments.length, page: 1 } })
     if (path.endsWith('/problems') && method === 'GET') return route.fulfill({ json: { problems: cards } })
     if (path.endsWith('/trend')) return route.fulfill({ json: { state: 'not_resolved' } })
@@ -34,6 +35,7 @@ test.beforeEach(async ({ page }) => {
     return route.fulfill({ json: {} })
   })
   await page.goto('/problems?dataset=7')
+  await page.getByText('辅助操作', { exact: true }).click()
 })
 
 test('AI suggestions support filtering, select all, and partial failures', async ({ page }) => {
@@ -51,6 +53,56 @@ test('AI suggestions support filtering, select all, and partial failures', async
   await dialog.getByRole('button', { name: '确认勾选的建议' }).click()
   await expect(dialog.getByText(/成功 1 条，失败 1 条/)).toBeVisible()
   await expect(dialog.getByText('请重试')).toBeVisible()
+})
+
+test('automatic workflow shares progress and controls across pages', async ({ page }) => {
+  const job = { id: '91', datasetId: '7', status: 'running', stage: 'classification', total: 2, analysisDone: 2, processed: 1, assigned: 1, failed: 0, unassigned: 0, attempt: 1, error: '', reportId: null as number | null }
+  let started = false
+  const actions: string[] = []
+  page.on('dialog', (dialog) => dialog.accept())
+  await page.route('**/api/datasets', (route) => route.fulfill({ json: { datasets: [{ id: '7', name: '测试评论集', permissions: ['view', 'manage_problems', 'run_analysis', 'generate_reports'] }] } }))
+  await page.route('**/api/datasets/7/workflows**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/current')) return route.fulfill({ json: { job: started ? job : null } })
+    if (path.endsWith('/items')) return route.fulfill({ json: { items: [{ commentId: '10', content: '物流很慢', status: 'done', kind: 'problem', reason: '物流问题', error: '' }], total: 1 } })
+    const action = path.split('/').at(-1)!
+    actions.push(action)
+    if (action === 'workflows') started = true
+    if (action === 'pause') job.status = 'paused'
+    if (action === 'resume') job.status = 'running'
+    if (action === 'stop') job.status = 'stopped'
+    if (action === 'retry') { job.status = 'running'; job.attempt++ }
+    return route.fulfill({ json: { id: job.id, ok: true } })
+  })
+  await page.reload()
+  await page.getByRole('button', { name: '一键自动分析', exact: true }).click()
+  await expect(page.getByText('任务 #91 · 运行中', { exact: false })).toBeVisible()
+  await expect(page.getByRole('progressbar', { name: '自动流程进度' })).toHaveAttribute('aria-valuenow', '60')
+  await expect(page.getByRole('button', { name: '创建问题', exact: true })).toBeDisabled()
+  await page.getByText('辅助操作', { exact: true }).click()
+  await expect(page.getByRole('button', { name: 'AI 辅助归类当前页' })).toBeDisabled()
+  await page.getByRole('button', { name: '暂停整个流程' }).click()
+  await expect(page.getByRole('button', { name: '继续自动流程' })).toBeVisible()
+  await page.goto('/analysis?dataset=7')
+  await expect(page.getByText('任务 #91 · 已暂停', { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: '仅分析情感、主题与关键词', exact: false })).toBeDisabled()
+  await page.getByRole('button', { name: '继续自动流程' }).click()
+  await page.getByRole('button', { name: '停止自动流程' }).click()
+  await expect(page.getByText('任务 #91 · 已停止', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: '重试失败或未完成部分' }).click()
+  await expect(page.getByText('任务 #91 · 运行中', { exact: false })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '查看逐条结果' }).click()
+  await expect(page.getByText('物流很慢', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
+  job.status = 'completed'; job.stage = 'done'; job.processed = 2; job.assigned = 2; job.reportId = 51
+  await expect(page.getByRole('link', { name: '查看自动报告' })).toBeVisible({ timeout: 10000 })
+  await page.route('**/api/datasets/7/reports', (route) => route.fulfill({ json: { reports: [{ id: '51', datasetId: '7', datasetName: '测试评论集', content: '自动分析报告已保存。\n[评论 #10](/comments?dataset=7&comment=10)', createdAt: new Date().toISOString() }] } }))
+  await page.route('**/api/datasets/7/problem-reports', (route) => route.fulfill({ json: { reports: [] } }))
+  await page.getByRole('link', { name: '查看自动报告' }).click()
+  await expect(page.getByText('自动分析报告已保存。', { exact: false })).toBeVisible()
+  await expect(page.getByRole('link', { name: '查看评论 #10' })).toHaveAttribute('href', '/comments?dataset=7&comment=10')
+  expect(actions).toEqual(['workflows', 'pause', 'resume', 'stop', 'retry'])
 })
 
 test('praise tab works at a narrow viewport', async ({ page }) => {
@@ -119,6 +171,7 @@ test('measures batched AI analysis with controlled responses', async ({ page }) 
     } catch (error) { failures++; throw error }
   })
   await page.reload()
+  await page.getByText('辅助操作', { exact: true }).click()
   await expect(page.getByText('物流反馈 0')).toBeVisible()
   const start = Date.now()
   await page.getByRole('button', { name: 'AI 辅助归类当前页' }).click()
