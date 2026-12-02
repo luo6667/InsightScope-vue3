@@ -89,6 +89,7 @@ func (s Server) Router() *gin.Engine {
 		admins := api.Group("/users", s.requireAdmin)
 		admins.POST("", s.createUser)
 		admins.PATCH("/:userId", s.changeUser)
+		admins.DELETE("/:userId", s.deleteUser)
 		admins.GET("/:userId/dataset-permissions", s.memberGrants)
 		admins.PUT("/:userId/dataset-permissions", s.memberGrants)
 	}

@@ -1,12 +1,14 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"insightscope/go-backend/internal/data"
 )
 
@@ -226,6 +228,10 @@ func (s Server) memberGrants(c *gin.Context) {
 		}
 	}
 	err = s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
+		var locked data.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&locked, id).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("userId = ?", id).Delete(&data.DatasetPermission{}).Error; err != nil {
 			return err
 		}
@@ -235,6 +241,10 @@ func (s Server) memberGrants(c *gin.Context) {
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(404, gin.H{"error": "账号不存在或已删除"})
+			return
+		}
 		c.JSON(500, gin.H{"error": "保存权限失败"})
 		return
 	}

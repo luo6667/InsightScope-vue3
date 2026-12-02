@@ -102,6 +102,69 @@ test('processing history displays Chinese status and priority labels', async ({ 
   await expect(page.getByText('优先级 medium → high', { exact: false })).toHaveCount(0)
 })
 
+for (const width of [1280, 390]) {
+  test(`linked comment actions have button styling at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 860 })
+    await page.getByRole('button', { name: /发货问题/ }).click()
+    const original = page.getByRole('link', { name: '查看原评论', exact: true })
+    const remove = page.getByRole('button', { name: '移出', exact: true })
+    const praise = page.getByRole('button', { name: '移入好评', exact: true })
+    for (const control of [original, remove, praise]) {
+      await expect(control).toBeVisible()
+      expect(await control.evaluate(element => getComputedStyle(element).borderTopWidth)).toBe('1px')
+    }
+    await expect(original).toHaveAttribute('href', /comment=10/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath(`comment-actions-${width}.png`), fullPage: true })
+    const unassigned = page.waitForRequest(request => request.method() === 'DELETE' && request.url().endsWith('/problems/3/comments/10'))
+    await remove.click()
+    await unassigned
+  })
+
+  test(`member deletion confirms and preserves rows on failure at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 860 })
+    let members = [user, { id: '2', username: 'member', displayName: '待删除人员', role: 'member', active: true }]
+    let calls = 0
+    let fail = true
+    let release = () => {}
+    const pending = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/api/users', route => route.fulfill({ json: { users: members } }))
+    await page.route('**/api/users/2', async route => {
+      expect(route.request().method()).toBe('DELETE')
+      calls++
+      if (fail) return route.fulfill({ status: 500, json: { error: '删除失败，请重试' } })
+      await pending
+      members = members.filter(member => member.id !== '2')
+      return route.fulfill({ status: 204 })
+    })
+    await page.goto('/users')
+    const row = page.locator('div.border-b').filter({ has: page.getByText('待删除人员 (member)', { exact: true }) }).last()
+    const buttons = row.getByRole('button')
+    await expect(buttons).toHaveText(['配置权限', '停用', '删除成员'])
+    const deleteButton = row.getByRole('button', { name: '删除成员' })
+    const color = await deleteButton.evaluate(element => getComputedStyle(element).color)
+    const rgb = color.match(/[\d.]+/g)!.map(Number)
+    expect(rgb[0]).toBeGreaterThan(rgb[1]!)
+    await expect(page.getByRole('button', { name: '删除成员' }).first()).toBeDisabled()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath(`member-delete-${width}.png`), fullPage: true })
+    page.once('dialog', dialog => dialog.dismiss())
+    await deleteButton.click()
+    expect(calls).toBe(0)
+    page.once('dialog', dialog => dialog.accept())
+    await deleteButton.click()
+    await expect(page.getByText('删除失败，请重试', { exact: true })).toBeVisible()
+    await expect(deleteButton).toBeEnabled()
+    fail = false
+    page.once('dialog', dialog => dialog.accept())
+    await deleteButton.click()
+    await expect(row.getByRole('button', { name: '删除中…' })).toBeDisabled()
+    release()
+    await expect(page.getByText('待删除人员 (member)', { exact: true })).toHaveCount(0)
+    expect(calls).toBe(2)
+  })
+}
+
 test('AI suggestions support filtering, select all, and partial failures', async ({ page }) => {
   await page.getByRole('button', { name: 'AI 整理' }).click()
   const dialog = page.getByRole('dialog', { name: 'AI 整理' })

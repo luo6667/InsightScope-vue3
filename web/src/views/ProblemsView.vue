@@ -1096,14 +1096,16 @@ v-if="canHandle"
                   >
                     {{ expandedComments.has(comment.id) ? '收起' : '展开' }}
                   </button>
-                  <div class="mt-1 flex items-center gap-2 text-xs text-ink-500">
+                  <div class="mt-1 text-xs text-ink-500">
                     {{ comment.author }} · {{ formatTime(comment.timestamp) }}
+                  </div>
+                  <div class="mt-2 flex flex-wrap items-center gap-2">
                     <RouterLink
                       :to="{
                         path: '/comments',
                         query: { dataset: datasetId, comment: comment.id },
                       }"
-                      class="text-accent-400 underline"
+                      class="inline-flex h-8 items-center justify-center rounded-lg border border-ink-700 px-3 text-xs font-medium text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
                       >查看原评论</RouterLink
                     >
                     <a
@@ -1114,16 +1116,17 @@ v-if="canHandle"
                       class="text-accent-400 underline"
                       >外部原文</a
                     >
-                    <button
+                    <Button
 v-if="canHandle"
-                      class="ml-auto hover:text-red-400"
+                      size="sm"
+                      variant="outline"
                       :disabled="interactionBusy"
                       @click="unassign(comment.id)"
                     >
                       移出
-                    </button>
+                    </Button>
+                    <Button v-if="canHandle && category === 'problem'" size="sm" variant="outline" :disabled="interactionBusy" @click="moveComment(comment.id, 'praise')">移入好评</Button>
                   </div>
-                  <Button v-if="canHandle && category === 'problem'" size="sm" variant="ghost" :disabled="interactionBusy" @click="moveComment(comment.id, 'praise')">移入好评</Button>
                   <div v-if="canHandle && category === 'praise'" class="mt-2 flex gap-2"><select v-model="praiseMoveTarget" aria-label="选择问题类型" class="rounded-lg border border-ink-700 bg-ink-900 p-1"><option value="">选择问题类型</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></select><Button size="sm" variant="ghost" :disabled="interactionBusy || !praiseMoveTarget" @click="moveComment(comment.id, praiseMoveTarget)">移入问题</Button></div>
                 </div>
                 <div

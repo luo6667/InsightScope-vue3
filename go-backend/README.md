@@ -35,6 +35,7 @@ Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统�
 | `GET /api/auth/status` | 返回账号登录和首次初始化状态 |
 | `POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout` | 登录、恢复会话、退出 |
 | `GET/POST/PATCH /api/users[/:userId]` | 成员列表、管理员创建和停用账号 |
+| `DELETE /api/users/:userId` | 管理员删除其他成员；清除会话和授权、取消问题指派，保留评论与处理历史；不能删除自己 |
 | `GET /api/datasets` | 返回数据集列表和评论计数 |
 | `POST /api/datasets` | 创建内置场景、导入评论或创建定时抓取数据集 |
 | `GET /api/scenarios` | 返回三个内置场景的名称、说明和评论数量 |

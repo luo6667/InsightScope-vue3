@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"insightscope/go-backend/internal/auth"
 	"insightscope/go-backend/internal/data"
 )
@@ -153,7 +154,7 @@ func (s Server) changeUser(c *gin.Context) {
 	}
 	var user data.User
 	err = s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		if err := tx.First(&user, id).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, id).Error; err != nil {
 			return err
 		}
 		user.DisplayName = strings.TrimSpace(body.DisplayName)
