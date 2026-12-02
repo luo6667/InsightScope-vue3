@@ -93,8 +93,11 @@ func main() {
 	go (realtime.Bus{Redis: redisClient, Socket: socket}).Run(busContext)
 	publisher := realtime.Publisher{Redis: redisClient}
 	server := api.Server{DB: db, AuthEnabled: true, RealtimeHandler: socket.ServeHandler(nil), DisconnectUser: func(id uint64) { socket.In(sio.Room("user:" + strconv.FormatUint(id, 10))).DisconnectSockets(true) }, CORSOrigins: origins,
-		Credentials: credentials, Queue: tasks.Client{Queue: queue}, FeedQueue: tasks.Client{Queue: queue}, ImportQueue: tasks.Client{Queue: queue}, Events: publisher, FeedRedis: redisClient, StatsRedis: redisClient, Alerts: &alerts.Engine{DB: db, Events: publisher}, RateLimitPerMin: rateLimit, RedisPing: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }}
+		Credentials: credentials, Queue: tasks.Client{Queue: queue}, WorkflowQueue: tasks.Client{Queue: queue, WorkflowInspector: asynq.NewInspectorFromRedisClient(redisClient)}, FeedQueue: tasks.Client{Queue: queue}, ImportQueue: tasks.Client{Queue: queue}, Events: publisher, FeedRedis: redisClient, StatsRedis: redisClient, Alerts: &alerts.Engine{DB: db, Events: publisher}, RateLimitPerMin: rateLimit, RedisPing: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }}
 	server.Simulator = &api.Simulator{DB: db, Events: publisher, Alerts: server.Alerts, Redis: redisClient}
+	if err := api.RecoverWorkflows(context.Background(), db, server.WorkflowQueue); err != nil {
+		log.Fatal("workflow recovery failed: ", err)
+	}
 	if err := api.RecoverImportJobs(context.Background(), db, tasks.Client{Queue: queue}, false); err != nil {
 		log.Fatal("import job recovery failed: ", err)
 	}
