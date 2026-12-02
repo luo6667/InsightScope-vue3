@@ -61,6 +61,13 @@ func (s Server) deleteUser(c *gin.Context) {
 				return err
 			}
 		}
+		replayIDs := tx.Model(&data.ReplaySession{}).Select("id").Where("userId = ?", id)
+		if err := tx.Where("sessionId IN (?)", replayIDs).Delete(&data.ReplayItem{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("userId = ?", id).Delete(&data.ReplaySession{}).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("userId = ?", id).Delete(&data.UserSession{}).Error; err != nil {
 			return err
 		}

@@ -27,6 +27,13 @@ func TestDeleteMemberMySQL(t *testing.T) {
 		}
 	}
 	userIDs := []uint64{admin.ID, member.ID}
+	replay := data.ReplaySession{DatasetID: datasetID, UserID: member.ID, Status: "paused", State: "{}", Rules: "[]"}
+	if err := db.Create(&replay).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&data.ReplayItem{SessionID: replay.ID, Ordinal: 1, Timestamp: time.Now().UTC(), Payload: "{}"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		db.Where("userId IN ?", userIDs).Delete(&data.UserSession{})
 		db.Where("userId IN ?", userIDs).Delete(&data.DatasetPermission{})
@@ -100,6 +107,7 @@ func TestDeleteMemberMySQL(t *testing.T) {
 		id    uint64
 	}{
 		{&data.User{}, "id = ?", member.ID}, {&data.UserSession{}, "userId = ?", member.ID}, {&data.DatasetPermission{}, "userId = ?", member.ID},
+		{&data.ReplaySession{}, "userId = ?", member.ID}, {&data.ReplayItem{}, "sessionId = ?", replay.ID},
 	} {
 		var count int64
 		if err := db.Model(check.model).Where(check.where, check.id).Count(&count).Error; err != nil || count != 0 {

@@ -1,310 +1,280 @@
 package api
 
 import (
-	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
-	"log"
+	"errors"
 	"math"
-	"net/http"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
-
-	"insightscope/go-backend/internal/alerts"
-	"insightscope/go-backend/internal/analysis"
+	"gorm.io/gorm/clause"
 	"insightscope/go-backend/internal/data"
 )
 
-type simulation struct {
-	index      int
-	speed      float64
-	generation string
-	cancel     context.CancelFunc
+type Simulator struct{ DB *gorm.DB }
+
+var errReplayConflict = errors.New("播放状态已变化，请刷新后重试")
+var errReplayEmpty = errors.New("评论集没有评论，无法重放")
+
+func replayToken() (string, error) {
+	var value [16]byte
+	_, err := rand.Read(value[:])
+	return hex.EncodeToString(value[:]), err
 }
 
-type Simulator struct {
-	DB      *gorm.DB
-	Events  analysis.EventPublisher
-	Alerts  *alerts.Engine
-	Redis   *redis.Client
-	mu      sync.Mutex
-	running map[uint64]*simulation
-}
-
-func (s *Simulator) emit(ctx context.Context, id uint64, name string, payload any) {
-	if s.Events == nil {
-		return
-	}
-	if err := s.Events.Publish(ctx, strconv.FormatUint(id, 10), name, payload); err != nil {
-		log.Printf("[simulate] event %s for %d: %v", name, id, err)
-	}
-}
-
-func (s *Simulator) stop(id uint64) error {
-	if s.Redis != nil {
-		if err := s.Redis.Del(context.Background(), simKey(id)).Err(); err != nil {
-			return err
-		}
-	}
-	s.mu.Lock()
-	if sim := s.running[id]; sim != nil {
-		sim.cancel()
-	}
-	delete(s.running, id)
-	s.mu.Unlock()
-	s.emit(context.Background(), id, "sim:status", gin.H{"running": false})
-	return nil
-}
-
-func (s *Simulator) current(id uint64, sim *simulation) (int, float64, bool) {
-	s.mu.Lock()
-	if s.running[id] != sim {
-		s.mu.Unlock()
-		return 0, 0, false
-	}
-	index, speed := sim.index, sim.speed
-	s.mu.Unlock()
-	if s.Redis != nil {
-		return s.currentRedis(id, sim)
-	}
-	return index, speed, true
-}
-
-func (s *Simulator) advance(id uint64, sim *simulation) bool {
-	if s.Redis != nil {
-		return s.advanceRedis(id, sim)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.running[id] != sim {
-		return false
-	}
-	sim.index++
-	return true
-}
-
-func (s *Simulator) discard(id uint64, sim *simulation) {
-	s.mu.Lock()
-	if s.running[id] == sim {
-		delete(s.running, id)
-		sim.cancel()
-	}
-	s.mu.Unlock()
-}
-
-func (s *Simulator) run(ctx context.Context, id uint64, sim *simulation) {
-	for ctx.Err() == nil {
-		index, speed, active := s.current(id, sim)
-		if !active {
-			s.discard(id, sim)
-			return
-		}
-		var total int64
-		if err := s.DB.WithContext(ctx).Model(&data.Comment{}).Where("datasetId = ?", strconv.FormatUint(id, 10)).Count(&total).Error; err != nil {
-			log.Printf("[simulate] count %d: %v", id, err)
-			return
-		}
-		if int64(index) >= total {
-			s.stopIfCurrent(id, sim)
-			return
-		}
-		var comment data.Comment
-		err := s.DB.WithContext(ctx).Where("datasetId = ?", strconv.FormatUint(id, 10)).Order("timestamp ASC").Offset(index).First(&comment).Error
-		if err != nil {
-			if ctx.Err() == nil {
-				log.Printf("[simulate] comment %d: %v", id, err)
-			}
-			s.stopIfCurrent(id, sim)
-			return
-		}
-		if !s.advance(id, sim) {
-			s.discard(id, sim)
-			return
-		}
-		s.emit(ctx, id, "comment:stream", gin.H{"id": strconv.FormatUint(comment.ID, 10), "content": comment.Content, "author": comment.Author, "platform": comment.Platform, "timestamp": comment.Timestamp, "sentiment": comment.Sentiment, "sentimentScore": comment.SentimentScore, "topics": comment.Topics})
-		if s.Alerts != nil {
-			if err := s.Alerts.Check(ctx, strconv.FormatUint(id, 10), &comment.Timestamp); err != nil && ctx.Err() == nil {
-				log.Printf("[simulate] alert check %d: %v", id, err)
-			}
-		}
-		_, speed, active = s.current(id, sim)
-		if !active {
-			s.discard(id, sim)
-			return
-		}
-		delay := time.Duration(math.Max(30, math.Round(1000/speed))) * time.Millisecond
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-	}
-}
-
-func (s *Simulator) stopIfCurrent(id uint64, sim *simulation) {
-	s.mu.Lock()
-	if s.running[id] != sim {
-		s.mu.Unlock()
-		return
-	}
-	if s.Redis != nil {
-		owned, err := s.stopIfCurrentRedis(id, sim)
-		if err != nil {
-			log.Printf("[simulate] stop Redis state %d: %v", id, err)
-		}
-		if !owned {
-			delete(s.running, id)
-			sim.cancel()
-			s.mu.Unlock()
-			return
-		}
-	}
-	delete(s.running, id)
-	sim.cancel()
-	s.mu.Unlock()
-	s.emit(context.Background(), id, "sim:status", gin.H{"running": false})
-}
-
-func simulationSpeed(c *gin.Context) (float64, bool) {
-	var body struct {
-		Speed json.RawMessage `json:"speed"`
-	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		c.JSON(400, gin.H{"error": "参数校验失败"})
+func parseReplaySpeed(c *gin.Context, raw json.RawMessage) (float64, bool) {
+	speed := 5.0
+	if string(raw) == "null" {
+		c.JSON(400, gin.H{"error": "播放速度不合法"})
 		return 0, false
 	}
-	if len(body.Speed) == 0 {
-		return 5, true
-	}
-	var speed float64
-	if json.Unmarshal(body.Speed, &speed) != nil {
-		var text string
-		if json.Unmarshal(body.Speed, &text) != nil {
-			c.JSON(400, gin.H{"error": "参数校验失败"})
-			return 0, false
+	if len(raw) > 0 {
+		if json.Unmarshal(raw, &speed) != nil {
+			var text string
+			if json.Unmarshal(raw, &text) != nil {
+				c.JSON(400, gin.H{"error": "播放速度不合法"})
+				return 0, false
+			}
+			value, err := strconv.ParseFloat(text, 64)
+			if err != nil {
+				c.JSON(400, gin.H{"error": "播放速度不合法"})
+				return 0, false
+			}
+			speed = value
 		}
-		parsed, err := strconv.ParseFloat(text, 64)
-		if err != nil {
-			c.JSON(400, gin.H{"error": "参数校验失败"})
-			return 0, false
-		}
-		speed = parsed
 	}
 	if math.IsNaN(speed) || math.IsInf(speed, 0) || speed < 1 || speed > 20 {
-		c.JSON(400, gin.H{"error": "参数校验失败"})
+		c.JSON(400, gin.H{"error": "播放速度须在 1 到 20 之间"})
 		return 0, false
 	}
 	return speed, true
 }
 
-func (s Server) startSimulation(c *gin.Context) {
-	id, ok := feedID(c)
-	if !ok {
-		return
+func replayError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, errReplayConflict):
+		c.JSON(409, gin.H{"error": err.Error()})
+	case errors.Is(err, errReplayEmpty):
+		c.JSON(400, gin.H{"error": err.Error()})
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(404, gin.H{"error": "评论集或重放记录不存在"})
+	default:
+		c.JSON(500, gin.H{"error": "重放状态保存失败，请重试；升级后请检查数据库迁移"})
 	}
-	speed, ok := simulationSpeed(c)
+}
+
+func (s Server) getSimulation(c *gin.Context)          { s.controlSimulation(c, "get") }
+func (s Server) startSimulation(c *gin.Context)        { s.controlSimulation(c, "start") }
+func (s Server) stopSimulation(c *gin.Context)         { s.controlSimulation(c, "pause") }
+func (s Server) pauseSimulation(c *gin.Context)        { s.controlSimulation(c, "pause") }
+func (s Server) resumeSimulation(c *gin.Context)       { s.controlSimulation(c, "resume") }
+func (s Server) replaySimulation(c *gin.Context)       { s.controlSimulation(c, "replay") }
+func (s Server) dismissSimulationAlert(c *gin.Context) { s.controlSimulation(c, "dismiss") }
+func (s Server) changeSimulationSpeed(c *gin.Context)  { s.controlSimulation(c, "speed") }
+
+func (s Server) controlSimulation(c *gin.Context, action string) {
+	id, ok := feedID(c)
 	if !ok {
 		return
 	}
 	if s.Simulator == nil {
-		c.JSON(503, gin.H{"error": "模拟服务暂不可用"})
+		c.JSON(503, gin.H{"error": "评论重放暂不可用"})
 		return
 	}
-	var count int64
-	if err := s.DB.WithContext(c.Request.Context()).Model(&data.Comment{}).Where("datasetId = ?", strconv.FormatUint(id, 10)).Count(&count).Error; err != nil {
-		c.JSON(500, gin.H{"error": "服务器内部错误"})
+	var body struct {
+		Generation string          `json:"generation"`
+		Speed      json.RawMessage `json:"speed"`
+		AlertID    string          `json:"alertId"`
+	}
+	if action != "get" && c.ShouldBindJSON(&body) != nil {
+		c.JSON(400, gin.H{"error": "重放参数不合法"})
 		return
 	}
-	if count == 0 {
-		c.JSON(400, gin.H{"error": "数据集没有评论"})
-		return
-	}
-	if err := s.Simulator.stop(id); err != nil {
-		c.JSON(503, gin.H{"error": "模拟服务暂不可用"})
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	sim := &simulation{speed: speed, cancel: cancel}
-	if s.Simulator.Redis != nil {
-		generation, err := s.Simulator.startRedis(c.Request.Context(), id, speed)
-		if err != nil {
-			cancel()
-			c.JSON(503, gin.H{"error": "模拟服务暂不可用"})
+	speed := 5.0
+	if len(body.Speed) > 0 {
+		var valid bool
+		speed, valid = parseReplaySpeed(c, body.Speed)
+		if !valid {
 			return
 		}
-		sim.generation = generation
 	}
-	s.Simulator.mu.Lock()
-	if s.Simulator.running == nil {
-		s.Simulator.running = map[uint64]*simulation{}
+	actor, _ := currentUser(c)
+	dataset := strconv.FormatUint(id, 10)
+	var row data.ReplaySession
+	var state replayState
+	launch := false
+	err := s.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		var datasetRow data.Dataset
+		// Keep existence stable until a new snapshot commits. Dataset deletion
+		// takes the same row's update lock before removing replay snapshots.
+		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").First(&datasetRow, id).Error; err != nil {
+			return err
+		}
+		if actor.ID != 0 {
+			var user data.User
+			if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ? AND active = ?", actor.ID, true).First(&user).Error; err != nil {
+				return err
+			}
+		}
+		if action != "get" {
+			initial := data.ReplaySession{DatasetID: dataset, UserID: actor.ID, Status: "idle", Speed: 5, State: "{}", Rules: "[]"}
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&initial).Error; err != nil {
+				return err
+			}
+		}
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND userId = ?", dataset, actor.ID).First(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) && action == "get" {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(row.State), &state); err != nil {
+			return err
+		}
+		if row.Status == "playing" && (row.LeaseUntil == nil || time.Now().After(*row.LeaseUntil)) {
+			row.Status = "paused"
+			row.Owner = ""
+			row.LeaseUntil = nil
+			row.Revision++
+			if err := tx.Save(&row).Error; err != nil {
+				return err
+			}
+		}
+		if action == "get" {
+			return nil
+		}
+		if action != "start" && !(action == "speed" && row.Status == "idle") && (body.Generation == "" || body.Generation != row.Generation) {
+			return errReplayConflict
+		}
+		switch action {
+		case "start", "replay":
+			if action == "start" && row.Status != "idle" {
+				return errReplayConflict
+			}
+			if action == "replay" && row.Status == "idle" {
+				return errReplayConflict
+			}
+			if len(body.Speed) == 0 {
+				speed = row.Speed
+			}
+			if err := snapshotReplay(tx, &row, speed); err != nil {
+				return err
+			}
+			state = replayState{}
+			launch = true
+		case "pause":
+			if row.Status == "completed" {
+				return nil
+			}
+			if row.Status != "playing" && row.Status != "paused" {
+				return errReplayConflict
+			}
+			row.Status = "paused"
+			row.Owner = ""
+			row.LeaseUntil = nil
+		case "resume":
+			if row.Status == "playing" {
+				return nil
+			}
+			if row.Status != "paused" {
+				return errReplayConflict
+			}
+			token, err := replayToken()
+			if err != nil {
+				return err
+			}
+			row.Owner = token
+			row.Status = "playing"
+			lease := time.Now().UTC().Add(10 * time.Second)
+			row.LeaseUntil = &lease
+			launch = true
+		case "speed":
+			row.Speed = speed
+		case "dismiss":
+			if body.AlertID == "" {
+				return errReplayConflict
+			}
+			kept := make([]replayAlert, 0, len(state.Alerts))
+			for _, alert := range state.Alerts {
+				if alert.ID != body.AlertID {
+					kept = append(kept, alert)
+				}
+			}
+			state.Alerts = kept
+		default:
+			return errReplayConflict
+		}
+		encoded, err := json.Marshal(state)
+		if err != nil {
+			return err
+		}
+		row.State = string(encoded)
+		row.Revision++
+		return tx.Save(&row).Error
+	})
+	if err != nil {
+		replayError(c, err)
+		return
 	}
-	s.Simulator.running[id] = sim
-	s.Simulator.mu.Unlock()
-	s.Simulator.emit(c.Request.Context(), id, "sim:status", gin.H{"running": true, "speed": speed, "total": count})
-	go s.Simulator.run(ctx, id, sim)
-	c.JSON(http.StatusOK, gin.H{"ok": true, "total": count, "speed": speed})
+	c.Header("Cache-Control", "no-store")
+	c.JSON(200, replayView(row, state))
+	if launch {
+		go s.Simulator.run(row.ID, row.Generation, row.Owner, s.AuthEnabled)
+	}
 }
 
-func (s Server) stopSimulation(c *gin.Context) {
-	id, ok := feedID(c)
-	if !ok {
-		return
+func snapshotReplay(tx *gorm.DB, row *data.ReplaySession, speed float64) error {
+	var comments []data.Comment
+	if err := tx.Where("datasetId = ?", row.DatasetID).Order("timestamp ASC, id ASC").Find(&comments).Error; err != nil {
+		return err
 	}
-	if s.Simulator != nil {
-		if err := s.Simulator.stop(id); err != nil {
-			c.JSON(503, gin.H{"error": "模拟服务暂不可用"})
-			return
-		}
+	if len(comments) == 0 {
+		return errReplayEmpty
 	}
-	c.JSON(http.StatusOK, gin.H{"ok": true})
-}
-
-func (s Server) changeSimulationSpeed(c *gin.Context) {
-	id, ok := feedID(c)
-	if !ok {
-		return
+	var rules []data.AlertRule
+	if err := tx.Where("datasetId = ? AND enabled = ?", row.DatasetID, true).Order("id ASC").Find(&rules).Error; err != nil {
+		return err
 	}
-	speed, ok := simulationSpeed(c)
-	if !ok {
-		return
+	token, err := replayToken()
+	if err != nil {
+		return err
 	}
-	if s.Simulator == nil {
-		c.JSON(404, gin.H{"error": "模拟未在运行"})
-		return
+	owner, err := replayToken()
+	if err != nil {
+		return err
 	}
-	if s.Simulator.Redis != nil {
-		exists, err := s.Simulator.changeSpeedRedis(c.Request.Context(), id, speed)
+	if err := tx.Where("sessionId = ?", row.ID).Delete(&data.ReplayItem{}).Error; err != nil {
+		return err
+	}
+	items := make([]data.ReplayItem, 0, len(comments))
+	for i, comment := range comments {
+		snapshot := replayComment{ID: strconv.FormatUint(comment.ID, 10), Content: comment.Content, Author: comment.Author, Platform: comment.Platform, Timestamp: comment.Timestamp, Sentiment: comment.Sentiment, Analyzed: comment.Analyzed}
+		encoded, err := json.Marshal(snapshot)
 		if err != nil {
-			c.JSON(503, gin.H{"error": "模拟服务暂不可用"})
-			return
+			return err
 		}
-		if !exists {
-			c.JSON(404, gin.H{"error": "模拟未在运行"})
-			return
-		}
-		s.Simulator.mu.Lock()
-		if sim := s.Simulator.running[id]; sim != nil {
-			sim.speed = speed
-		}
-		s.Simulator.mu.Unlock()
-		c.JSON(http.StatusOK, gin.H{"ok": true, "speed": speed})
-		return
+		items = append(items, data.ReplayItem{SessionID: row.ID, Ordinal: i + 1, Timestamp: comment.Timestamp, Payload: string(encoded)})
 	}
-	s.Simulator.mu.Lock()
-	sim := s.Simulator.running[id]
-	if sim != nil {
-		sim.speed = speed
+	if err := tx.CreateInBatches(items, 100).Error; err != nil {
+		return err
 	}
-	s.Simulator.mu.Unlock()
-	if sim == nil {
-		c.JSON(404, gin.H{"error": "模拟未在运行"})
-		return
+	encoded, err := json.Marshal(rules)
+	if err != nil {
+		return err
 	}
-	c.JSON(http.StatusOK, gin.H{"ok": true, "speed": speed})
+	row.Generation = token
+	row.Owner = owner
+	row.Status = "playing"
+	row.Speed = speed
+	row.Cursor = 0
+	row.Total = len(items)
+	row.Rules = string(encoded)
+	lease := time.Now().UTC().Add(10 * time.Second)
+	row.LeaseUntil = &lease
+	return nil
 }

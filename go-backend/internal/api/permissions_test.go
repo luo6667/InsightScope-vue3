@@ -21,7 +21,7 @@ func TestReplayRequiresDatasetViewPermission(t *testing.T) {
 		{"member_with_view", "member", true, 204},
 		{"member_without_view", "member", false, 403},
 	} {
-		for _, action := range []string{"start", "stop", "speed"} {
+		for _, action := range []string{"start", "stop", "speed", "pause", "resume", "replay", "dismiss"} {
 			t.Run(tc.name+"_"+action, func(t *testing.T) {
 				server, mock := writeTestServer(t)
 				server.AuthEnabled = true
