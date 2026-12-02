@@ -103,6 +103,11 @@ func TestApplyRecordsVersionAfterSchemaChange(t *testing.T) {
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs("029_problem_kind.sql").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectExec("ALTER TABLE problem_cards ADD COLUMN kind").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("INSERT INTO schema_migrations").WithArgs("029_problem_kind.sql").WillReturnResult(sqlmock.NewResult(0, 1))
+	for _, item := range []struct{ version, table string }{{"030_workflow_jobs.sql", "workflow_jobs"}, {"031_workflow_items.sql", "workflow_items"}} {
+		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs(item.version).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectExec("CREATE TABLE IF NOT EXISTS " + item.table).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec("INSERT INTO schema_migrations").WithArgs(item.version).WillReturnResult(sqlmock.NewResult(0, 1))
+	}
 	mock.ExpectExec("SELECT RELEASE_LOCK").WillReturnResult(sqlmock.NewResult(0, 0))
 	if err := Apply(context.Background(), db); err != nil {
 		t.Fatal(err)
