@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { listDatasets } from '@/api/api'
-import { get, http, patch, post } from '@/api/client'
+import { del, get, http, patch, post } from '@/api/client'
 import type { DatasetInfo, DatasetPermission } from '@/api/types'
 import { Button, Card, Field, Input, PageHeader } from '@/components/ui'
 import { getCurrentUser, type SessionUser } from '@/lib/auth'
@@ -13,6 +13,7 @@ const datasets = ref<DatasetInfo[]>([])
 const editingId = ref('')
 const grants = ref<Record<string, DatasetPermission[]>>({})
 const saving = ref(false)
+const deletingId = ref('')
 const columns: { key: DatasetPermission; label: string }[] = [
   { key: 'view', label: '查看' },
   { key: 'edit_comments', label: '编辑评论' },
@@ -112,6 +113,22 @@ const toggle = async (user: SessionUser) => {
     toast.error(error instanceof Error ? error.message : '更新失败')
   }
 }
+
+const removeUser = async (user: SessionUser) => {
+  if (deletingId.value || user.id === getCurrentUser()?.id) return
+  if (!window.confirm(`确认删除成员“${user.displayName}”（${user.username}）？删除后无法恢复，该成员将无法登录，评论和处理历史保留，负责的问题将取消指派。`)) return
+  deletingId.value = user.id
+  try {
+    await del(`/users/${user.id}`)
+    users.value = users.value.filter(row => row.id !== user.id)
+    if (editingId.value === user.id) { editingId.value = ''; grants.value = {} }
+    toast.success('成员已删除')
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '删除成员失败')
+  } finally {
+    deletingId.value = ''
+  }
+}
 </script>
 
 <template>
@@ -169,16 +186,21 @@ const toggle = async (user: SessionUser) => {
                 {{ user.active ? '启用' : '已停用' }}
               </div>
             </div>
-            <div class="flex gap-2">
-              <Button v-if="user.role === 'member'" variant="outline" @click="edit(user)">{{
+            <div class="flex flex-wrap gap-2">
+              <Button v-if="user.role === 'member'" variant="outline" :disabled="!!deletingId" @click="edit(user)">{{
                 editingId === user.id ? '收起权限' : '配置权限'
               }}</Button
               ><Button
                 variant="outline"
-                :disabled="user.id === getCurrentUser()?.id"
+                :disabled="user.id === getCurrentUser()?.id || !!deletingId"
                 @click="toggle(user)"
                 >{{ user.active ? '停用' : '启用' }}</Button
               >
+              <Button
+                variant="danger"
+                :disabled="user.id === getCurrentUser()?.id || !!deletingId"
+                @click="removeUser(user)"
+              >{{ deletingId === user.id ? '删除中…' : '删除成员' }}</Button>
             </div>
           </div>
           <div
@@ -212,7 +234,7 @@ const toggle = async (user: SessionUser) => {
             </table>
             <div v-if="!datasets.length" class="p-4 text-ink-400">暂无评论集</div>
             <div class="border-t border-ink-800 p-3">
-              <Button variant="primary" :disabled="saving" @click="save">{{
+              <Button variant="primary" :disabled="saving || !!deletingId" @click="save">{{
                 saving ? '保存中…' : '保存权限'
               }}</Button>
             </div>

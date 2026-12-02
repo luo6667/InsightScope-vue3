@@ -1,8 +1,50 @@
 # Go 后端运行说明
 
-Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统计缓存、实时广播、模拟状态和限流。API、Worker、Scheduler 是三个独立进程；Vue 仍用 Node.js 运行 Vite。个人登录会话替代原先的全局访问口令。迁移和验证详情见 [验证记录](VERIFICATION.md)。
+## 评论重放
+
+升级先执行 `go run ./cmd/migrate` 应用 036、037，再重启 API。评论重放由 API 执行；一键 AI 自动分析仍需单独运行 Worker。新表保存每个账号、每个评论集的最新一轮，不修改原评论、情感分析和正式告警。旧模拟器没有保存完成记录，升级后需从新一轮开始。
+
+- 首次播放、暂停、继续、重播使用不同状态。继续保留位置；重播清零本轮统计，固定当时评论、情感结果与启用的告警规则。播放中或暂停后重播由前端居中确认，播完后直接重播。
+- 离开页面不会停止，切页、刷新和同账号多标签页通过服务端快照恢复。所有控制均要求评论集查看权限，并从当前会话取账号；不会接受客户端指定其他账号。撤权时后台暂停，删除成员或评论集时清理对应快照。
+- 正常播放时，每条评论提交后通过当前账号的私有 Socket.IO 房间推送，最新评论从顶部逐条进入，旧评论平滑下移并在固定区域裁切。实时连接不可用时使用快照兜底，批量到达的新评论依次展示；刷新或切页回来直接恢复保存的结果，不重新播放历史。
+- 最近 20 条已播放评论中，只用已分析且情感有效的评论计算负面率，并展示覆盖数；没有有效结果时为空。模拟告警累计计数，最近显示 3 条；关闭卡片不减少累计数，不写入告警中心或发送系统通知。告警冷却按评论时间计算，倍速不改变同一数据和规则的结果。
+- API 中断或运行实例失联后，10 秒执行租约到期即恢复为暂停；不会自动重新播放。MySQL 保留位置、窗口、告警与最近评论，不受原 Redis 10 分钟过期限制。结果保留至主动重播或删除，后台存储错误不会冒充播放完成。
+
+`GET /api/datasets/:id/simulate` 读取当前账号快照；POST 子路径 `start`、`pause`、`resume`、`replay`、`speed`、`dismiss` 控制播放。旧 `stop` 子路径映射为暂停。除首次播放和待机调速外，请传当前 `generation`；过期轮次返回 409，不允许旧请求重置新一轮。响应为完整快照，`revision` 单调递增，前端拒绝较旧响应。重播接口不接受客户端的统计结果或评论快照。
+
+## AI 分类评估与基础运行
+
+AI 分类评估升级需先显式执行 `go run ./cmd/migrate`，应用 032–035，再重启 API 和 Worker。035 **清除旧人工质检答案、审核人和审核时间**；部署前备份 `classification_labels`，旧样本快照、评论、类型和实际关联均保留。新页面只评估升级后的原始 AI 轮次。
+
+评估接口位于 `/api/datasets/:id/classification-runs`：GET 返回轮次，POST 初始化或重试辅助轮次；`/:runId` GET 返回指标和每页 10 条样本；`/:runId/sample` POST 抽取最多 150 条有效预测；`/:runId/predictions/:predictionId` PATCH 保存独立人工答案；`/:runId/close` POST 结束辅助轮次。读取要求查看权限，写入要求处理问题权限。`problem-ai` 的可选 `evaluation` 指定轮次及评论 ID，服务端用快照构造提示并直接记录模型原响应。建议确认的可选 `evaluationRunId` 只关联未编辑的新类型，不改原答案。
+
+同配置重试保留有效预测；换模型、端点或温度新建轮次。`accuracy: null` 表示暂无人工核对；失败请求单独计数。合并仅在人工核对时参与比较，之后不重算已确认分数。旧 `classification-labels` / `classification-quality` 接口暂保留兼容，不参与新轮次准确率，前端不再调用。
+
+Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统计缓存、实时广播和限流。API、Worker、Scheduler 是三个独立进程；Vue 仍用 Node.js 运行 Vite。个人登录会话替代原先的全局访问口令。迁移和验证详情见 [验证记录](VERIFICATION.md)。
 
 成员权限按评论集配置。管理员在「成员管理」为处理人员勾选查看、编辑评论、处理问题、追加导入、运行分析、管理告警和生成报告。操作权限必须附带查看权限；新建和现有处理人员初始均无授权。手动启动 API 前先执行 `go run ./cmd/migrate`，新增的 `dataset_permissions` 表及导入预检绑定字段由增量迁移创建，旧评论和账号数据不会重建。
+
+普通人员的可授权权限如下，均只作用于所授权的评论集：
+
+| 权限 | 授权后可执行 |
+| --- | --- |
+| 查看（`view`） | 查看评论、监控统计、问题与好评、处理历史、分析任务、报告及告警；筛选和导出；播放、暂停、继续、重播和调速个人评论重放 |
+| 编辑评论（`edit_comments`） | 人工修改情感、情感分数和主题 |
+| 处理问题（`manage_problems`） | 创建、改名、合并类型；关联、移出、移动和批量归类评论；AI 整理；更新状态、优先级、负责人、时间与备注；排除复发提示；人工质检抽样及标注 |
+| 追加导入（`append_import`） | 向已有评论集追加评论；查看导入批次，创建、查看、取消和重试导入任务；管理已有 URL 数据源抓取 |
+| 运行分析（`run_analysis`） | 单独分析情感、主题和关键词；暂停、恢复、取消及清空分析结果 |
+| 管理告警（`manage_alerts`） | 创建、修改和删除告警规则，确认告警 |
+| 生成报告（`generate_reports`） | 生成处理报告和 AI 报告，保存或删除 AI 报告 |
+
+一键自动分析的启动、暂停、继续、停止和重试同时要求查看、运行分析、处理问题和生成报告四项权限；查看进度、逐条结果和历史报告只需查看权限。调用模型另需当前账号在当前浏览器保存有效的模型配置，已有任务的暂停、继续和停止不要求重新提供 Key。
+
+所有已登录成员都可管理自己的浏览器模型设置和主题，查看内置场景介绍及成员基本资料（例如选择负责人时使用）；不能创建或停用账号、修改权限、新建评论集或删除评论集，这些操作仍限管理员。成员不能查看其他账号的模型 Key。归类评估接口按查看／处理问题权限授权；有评论集查看及处理问题权限的员工会在桌面侧栏和移动导航中看到质检入口。评估页面在仅有查看权限的评论集下只读，抽样和标注仍需处理问题权限。
+
+监控台词云直接汇总当前时间筛选范围内已分析评论保存的关键词，不再使用自定义词典或按原文匹配固定词表，也不再仅取最近 1,000 条评论。同一关键词每条评论最多计一次，展示关联评论数最多的 20 个词；未分析评论不参与词云。已分析但没有关键词的历史记录不会自动回填或改写。设置页不再提供关键词词典。
+
+在「问题处理 → 选中问题 → 已解决」填写修复实际生效时间和处理说明。“已解决”为人工处理状态，不代表已验证修复效果，不再展示修复前后趋势。后续新入库、发生时间不早于修复生效时间的已分析负面评论，在关联到该问题时触发待核查提醒；提前导入的评论、补录的修复前评论、好评和未知情感不触发。提醒提供原评论入口，人工决定重新处理或填写依据排除当前待核查反馈。排除后同一证据不重复提示，新证据仍可触发；移出、删除证据会清理提醒，类型合并不回溯产生提醒。监控台「时段对比」仍用于整个评论集的两个自选时段。
+
+评论重放不再要求管理员身份，复用查看权限，后端对播放、停止和调速统一校验授权。当前自动任务运行或暂停时，与其冲突的独立分析、归类和类型修改仍会临时锁定；授权并不绕过任务互斥。
 
 当前接口：
 
@@ -13,6 +55,8 @@ Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统�
 | `GET /api/auth/status` | 返回账号登录和首次初始化状态 |
 | `POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout` | 登录、恢复会话、退出 |
 | `GET/POST/PATCH /api/users[/:userId]` | 成员列表、管理员创建和停用账号 |
+| `DELETE /api/users/:userId` | 管理员删除其他成员；清除会话和授权、取消问题指派，保留评论与处理历史；不能删除自己 |
+| `GET /api/datasets/:id/problems/:problemId/comparison` | 问题时段对比，必填 `fromA/toA/fromB/toB`，返回各时段全部评论、问题关联数、未归类数和占比；仅需查看权限 |
 | `GET /api/datasets` | 返回数据集列表和评论计数 |
 | `POST /api/datasets` | 创建内置场景、导入评论或创建定时抓取数据集 |
 | `GET /api/scenarios` | 返回三个内置场景的名称、说明和评论数量 |
@@ -29,7 +73,6 @@ Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统�
 | `POST /api/datasets/:id/problems/organize` | 按主题、规则和相似文本整理未归类评论 |
 | `GET /api/datasets/:id/problems/unassigned` | 分页查看未归类评论 |
 | `GET/PATCH /api/datasets/:id/problems/:problemId` | 问题详情、评论和变更记录；更新状态、负责人、截止时间、实际生效时间与备注 |
-| `GET /api/datasets/:id/problems/:problemId/trend` | 解决前后 7 天相关反馈趋势 |
 | `POST /api/datasets/:id/problems/:problemId/recurrence/dismiss` | 人工排除疑似复发并记录依据 |
 | `GET/POST/PATCH /api/datasets/:id/classification-labels`、`GET /api/datasets/:id/classification-quality` | 人工抽样标注与归类质量评估 |
 | `POST/DELETE /api/datasets/:id/problems/:problemId/comments[/:commentId]` | 手动归入或移出评论 |
@@ -44,6 +87,10 @@ Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统�
 | `POST /api/datasets/:id/analysis/resume` | 恢复暂停任务并重新投递 |
 | `POST /api/datasets/:id/analysis/cancel` | 取消任务并清除加密凭据 |
 | `POST /api/datasets/:id/analysis/reset` | 清除任务与分析结果并发布重置事件 |
+| `POST /api/datasets/:id/workflows` | 使用模型配置启动固定未归类范围的自动分析、归类及报告任务 |
+| `GET /api/datasets/:id/workflows/current` | 最新自动任务、阶段、进度、失败数及报告引用，不返回敏感配置 |
+| `POST /api/datasets/:id/workflows/:workflowId/:action` | `pause`、`resume`、`stop`、`retry`；重试需重新提交模型配置 |
+| `GET /api/datasets/:id/workflows/:workflowId/items?page=1` | 每页 20 条固定范围内的逐条处理结果 |
 | `POST /api/datasets/:id/feed/start` | 启用定时抓取并立即抓取一次 |
 | `POST /api/datasets/:id/feed/stop` | 停止后续定时抓取 |
 | `POST /api/datasets/:id/feed/pull` | 立即抓取，返回新增条数及是否因互斥锁跳过 |
@@ -56,6 +103,8 @@ Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统�
 | `DELETE /api/alerts/rules/:id` | 删除告警规则 |
 | `GET /api/alerts` | 返回告警列表，可按数据集筛选并设置 `limit`、`skip` |
 | `GET /api/alerts/:id/context` | 查询告警触发评论和关联的问题卡片 |
+
+评论列表和导出支持可选 `problemId`，与 `from/to` 一起筛选当前关联的反馈；问题必须属于当前评论集且未合并，不能选择好评类型。问题对比按评论发生时间（含两端）统计，不额外筛选情感；分母为同期全部评论，包含好评和未归类。没有同期评论时占比为 `null`，有评论而无该问题反馈时为 `0`。对比读取同一事务快照并绕过情感统计缓存；归入、移出和合并后重新查询即可看到当前归属。
 | `PATCH /api/alerts/:id/ack` | 确认告警 |
 | `POST /api/ai` | 使用用户配置的模型转发 SSE 流式报告 |
 
@@ -101,6 +150,12 @@ Socket.IO 采用 [zishang520/socket.io](https://github.com/zishang520/socket.io)
 
 Scheduler 每分钟投递到期的抓取任务，并从 MySQL 补投 Redis 中丢失的未完成分析任务。补投使用固定 Asynq 任务 ID，已有任务不会重复入队。
 
+一键自动分析使用 `workflow` 队列，启动时仅快照未归类评论；只分析其中尚未分析的评论，再自动归入问题或好评，最后保存 AI 总结与实际处理数量、原文引用。问题处理和智能分析页共用任务进度与控制。暂停会完成当前批次，停止会阻止后续写入并保留已完成结果；重试不重做成功项，不扩充评论范围。部分完成的历史报告保留，每次显式重试生成独立报告。未确定归类的评论留待人工处理。
+
+自动任务运行及暂停时，服务端拒绝独立分析、重置分析、手动归类、移动和类型修改等冲突操作；导入、读取、导出、人工质检和单独生成报告仍可用。独立报告会记录阶段性快照提示。创建及控制需要查看、分析、处理问题和生成报告四项权限，Worker 写入前重新检查发起人权限；凭据仅加密保存在 MySQL，终态清除，Redis 只有任务 ID。
+
+升级后需要先运行 `go run ./cmd/migrate` 应用 030、031 迁移，再重启 API、Worker、Scheduler（三者使用相同加密密钥）。可在 `go-backend` 执行 `.\stop.cmd` 后 `.\start.cmd`，启动脚本会先迁移。自动任务由 API、Worker 启动及 Scheduler 每分钟恢复；队列归档但数据库仍待执行的任务也会补投，重复 Worker 由 MySQL 连接锁互斥。
+
 Worker 已接入模型批量请求和单条兜底，按未分析评论恢复进度、事务写回成功结果，并在结束时清除加密凭据；暂停、取消、重置和数据集删除也会阻止旧 Worker 写回。同一分析任务由 Redis 持有者锁互斥，锁定期自动续租且仅持有者可释放，评论写回仍以数据库条件更新保证幂等。API 启动时会清理已结束任务的密文，并重新投递仍有密文的待处理或运行中任务，处理数据库提交后进程退出导致的漏投递。
 
-抓取由独立 Scheduler 定时投递到 Asynq 的 `feed` 队列，Worker 处理抓取；手动抓取同步返回结果。抓取使用 Redis 数据集锁防止多实例和手动抓取重叠，长批次会续租；`FEED_MAX_ITEMS` 默认 2000，`ALLOW_PRIVATE_FEED_URL=0` 可启用严格 URL 检查。抓取入库与 AI 分析写回后会按原规则计算负面率、敏感关键词、评论量告警和 Z-score 异常，并发布 `alert:new` 事件。模拟器在 API 进程内按时间线播放已有评论，运行代次、进度和速度保存在 Redis；另一 API 实例的停止或调速会在下一次播放检查时生效，旧代次不会继续推送。
+抓取由独立 Scheduler 定时投递到 Asynq 的 `feed` 队列，Worker 处理抓取；手动抓取同步返回结果。抓取使用 Redis 数据集锁防止多实例和手动抓取重叠，长批次会续租；`FEED_MAX_ITEMS` 默认 2000，`ALLOW_PRIVATE_FEED_URL=0` 可启用严格 URL 检查。抓取入库与 AI 分析写回后会按原规则计算负面率、敏感关键词、评论量告警和 Z-score 异常，并发布 `alert:new` 事件。评论重放使用独立的个人快照与模拟告警，不混入正式评论流或告警事件。

@@ -23,10 +23,10 @@ const onTo = (e: Event) =>
 </script>
 
 <template>
-  <div class="flex items-end gap-2">
-    <span class="pb-1.5 text-xs font-medium text-ink-300">{{ label }}</span>
-    <input type="date" :value="range.from" :class="inputCls" @input="onFrom" />
+  <div class="flex flex-wrap items-end gap-2">
+    <span class="shrink-0 whitespace-nowrap pb-1.5 text-xs font-medium text-ink-300">{{ label }}</span>
+    <input type="date" :aria-label="`${label} 开始日期`" :value="range.from" :class="inputCls" @input="onFrom" />
     <span class="pb-1.5 text-ink-400">~</span>
-    <input type="date" :value="range.to" :class="inputCls" @input="onTo" />
+    <input type="date" :aria-label="`${label} 结束日期`" :value="range.to" :class="inputCls" @input="onTo" />
   </div>
 </template>

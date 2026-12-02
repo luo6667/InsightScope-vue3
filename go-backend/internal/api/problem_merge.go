@@ -55,14 +55,14 @@ func (s Server) mergeProblems(c *gin.Context) {
 		if err := tx.Model(&data.ProblemCard{}).Where("mergedInto = ? AND datasetId = ?", source, datasetID).Update("mergedInto", target).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&data.ProblemCard{}).Where("id = ?", source).Update("mergedInto", target).Error; err != nil {
+		if err := tx.Model(&data.ProblemCard{}).Where("id = ?", source).Updates(map[string]any{"mergedInto": target, "recurrenceAt": nil, "recurrenceCommentId": nil}).Error; err != nil {
 			return err
 		}
 		assignee := "未指定"
 		if from.AssigneeID != nil {
 			assignee = fmt.Sprintf("#%d", *from.AssigneeID)
 		}
-		return tx.Create(&data.ProblemEvent{ProblemID: target, Kind: "merge", Detail: fmt.Sprintf("合并问题 #%d：%s；原状态：%s，原负责人：%s，原备注：%s。原卡片及其处理记录已保留", source, from.Title, from.Status, assignee, from.Note), ActorID: problemActor(c)}).Error
+		return tx.Create(&data.ProblemEvent{ProblemID: target, Kind: "merge", Detail: fmt.Sprintf("合并问题 #%d：%s；原状态：%s，原负责人：%s，原备注：%s。原卡片及其处理记录已保留", source, from.Title, problemStatusLabel(from.Status), assignee, from.Note), ActorID: problemActor(c)}).Error
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		c.JSON(404, gin.H{"error": "问题类型不存在或已合并"})

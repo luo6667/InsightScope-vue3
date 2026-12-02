@@ -30,6 +30,29 @@ func (s Server) deleteDataset(c *gin.Context) {
 			return err
 		}
 		datasetID := strconv.FormatUint(dataset.ID, 10)
+		replayIDs := tx.Model(&data.ReplaySession{}).Select("id").Where("datasetId = ?", datasetID)
+		if err := tx.Where("sessionId IN (?)", replayIDs).Delete(&data.ReplayItem{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("datasetId = ?", datasetID).Delete(&data.ReplaySession{}).Error; err != nil {
+			return err
+		}
+		evaluationIDs := tx.Model(&data.EvaluationRun{}).Select("id").Where("datasetId = ?", datasetID)
+		if err := tx.Where("runId IN (?)", evaluationIDs).Delete(&data.EvaluationPrediction{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("datasetId = ?", datasetID).Delete(&data.EvaluationRun{}).Error; err != nil {
+			return err
+		}
+		if s.WorkflowQueue != nil {
+			jobs := tx.Model(&data.WorkflowJob{}).Select("id").Where("datasetId = ?", datasetID)
+			if err := tx.Where("jobId IN (?)", jobs).Delete(&data.WorkflowItem{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("datasetId = ?", datasetID).Delete(&data.WorkflowJob{}).Error; err != nil {
+				return err
+			}
+		}
 		if s.AuthEnabled {
 			var pendingPaths []string
 			if err := tx.Model(&data.ImportPreview{}).Where("datasetId = ?", datasetID).Pluck("filePath", &pendingPaths).Error; err != nil {
@@ -137,9 +160,6 @@ func (s Server) deleteDataset(c *gin.Context) {
 	}
 	for _, path := range stagedPaths {
 		_ = os.Remove(path)
-	}
-	if s.Simulator != nil {
-		s.Simulator.stop(id)
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }

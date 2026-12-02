@@ -52,7 +52,7 @@ func (s Server) createDatasetReport(c *gin.Context) {
 		Metrics     json.RawMessage `json:"metrics"`
 		CreatedAt   string          `json:"createdAt"`
 	}
-	if c.ShouldBindJSON(&body) != nil || !reportSourceKey.MatchString(body.SourceKey) || strings.TrimSpace(body.Content) == "" ||
+	if c.ShouldBindJSON(&body) != nil || !reportSourceKey.MatchString(body.SourceKey) || strings.HasPrefix(body.SourceKey, "workflow:") || strings.TrimSpace(body.Content) == "" ||
 		len([]rune(body.Content)) > 200000 || len([]rune(body.DatasetName)) > 255 || (len(body.Metrics) > 0 && !json.Valid(body.Metrics)) {
 		c.JSON(400, gin.H{"error": "报告内容或来源标识不合法"})
 		return
@@ -80,6 +80,12 @@ func (s Server) createDatasetReport(c *gin.Context) {
 		createdAt = parsed.UTC()
 	}
 	row := data.DatasetReport{DatasetID: strconv.FormatUint(id, 10), SourceKey: body.SourceKey, DatasetName: name, Content: body.Content, Metrics: metrics, CreatedAt: createdAt}
+	notice, err := s.workflowReportNotice(s.DB.WithContext(c.Request.Context()), row.DatasetID)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "查询自动任务状态失败，请重试保存报告"})
+		return
+	}
+	row.Content = notice + row.Content
 	if err := s.DB.WithContext(c.Request.Context()).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "datasetId"}, {Name: "sourceKey"}}, DoNothing: true}).Create(&row).Error; err != nil {
 		c.JSON(500, gin.H{"error": "服务器内部错误"})
 		return

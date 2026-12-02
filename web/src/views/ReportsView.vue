@@ -7,6 +7,7 @@
  */
 import { Clock, FileDown, FileText, Loader2, SquareStop, Trash2, Wand2 } from 'lucide-vue-next'
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import {
@@ -21,6 +22,7 @@ import DatasetPicker from '@/components/DatasetPicker.vue'
 import { Button, Card, CardHeader, EmptyState, PageHeader } from '@/components/ui'
 import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useDatasets, useDatasetStats } from '@/composables/useData'
+import { useWorkflow } from '@/composables/useWorkflow'
 import { streamChat } from '@/lib/ai'
 import { REPORT_HISTORY_KEY } from '@/lib/constants'
 import { downloadText } from '@/lib/download'
@@ -70,6 +72,8 @@ function buildStatsText(stats: DatasetStats): string {
 }
 
 const { datasetId, setDatasetId } = useCurrentDataset()
+const route = useRoute()
+const { active: workflowActive } = useWorkflow(datasetId)
 const settings = useSettingsStore()
 
 const { data: datasets } = useDatasets()
@@ -82,6 +86,17 @@ const error = ref<string | null>(null)
 // 历史记录按数据集各自隔离
 const history = ref<DatasetReport[]>([])
 const activeHistory = ref<DatasetReport | null>(null)
+const reportReferences = computed(() => {
+  const content = activeHistory.value?.content ?? report.value
+  const ids = new Set<string>()
+  for (const match of content.matchAll(/\[评论 #(\d+)\]\(\/comments\?dataset=(\d+)&comment=(\d+)\)/g)) {
+    if (match[2] === datasetId.value && match[1] === match[3]) ids.add(match[1]!)
+  }
+  return [...ids]
+})
+watch([history, () => route.query.report], ([rows, id]) => {
+  if (typeof id === 'string') activeHistory.value = rows.find((row) => row.id === id) ?? null
+})
 const problemReports = ref<ProblemReport[]>([])
 const activeProblemReport = ref<ProblemReport | null>(null)
 const creatingProblemReport = ref(false)
@@ -298,6 +313,7 @@ const historyTitle = computed(() => {
     </div>
 
     <Card v-if="datasetId" class="mt-6 p-5">
+      <p v-if="workflowActive" class="mb-3 text-xs text-amber-500">自动流程尚未结束，单独生成的报告仅反映当前已保存的数据。<RouterLink :to="{ path: '/analysis', query: { dataset: datasetId }, hash: '#workflow-task' }" class="underline">查看任务</RouterLink></p>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div class="text-sm font-medium text-ink-100">问题处理报告</div>
@@ -313,7 +329,9 @@ const historyTitle = computed(() => {
         <button
           v-for="item in problemReports"
           :key="item.id"
-          class="rounded-lg border border-ink-700 px-3 py-1.5 text-xs text-ink-300 hover:border-accent-600"
+          class="rounded-lg border px-3 py-1.5 text-xs transition-colors hover:border-accent-600"
+          :class="activeProblemReport?.id === item.id ? 'border-accent-500 bg-accent-500/10 text-accent-500' : 'border-ink-700 text-ink-300'"
+          :aria-pressed="activeProblemReport?.id === item.id"
           @click="activeProblemReport = item"
         >
           {{ formatTime(item.createdAt) }} · {{ item.metrics.problems }} 个问题
@@ -368,7 +386,7 @@ const historyTitle = computed(() => {
         <div v-if="datasetId" class="flex flex-wrap items-center gap-2">
           <Button v-if="canGenerate && !generating" variant="primary" :disabled="!stats" @click="generate">
             <Wand2 :size="15" />
-            生成舆情周报
+            单独生成 AI 报告
           </Button>
           <Button v-else variant="primary" disabled>
             <Loader2 :size="15" class="animate-spin" />
@@ -424,6 +442,9 @@ const historyTitle = computed(() => {
             >
               {{ activeHistory ? activeHistory.content : report }}
             </div>
+            <nav v-if="reportReferences.length" aria-label="报告原文依据" class="mt-4 flex flex-wrap gap-3 border-t border-ink-800 pt-3 text-xs">
+              <RouterLink v-for="id in reportReferences" :key="id" :to="{ path: '/comments', query: { dataset: datasetId, comment: id } }" class="text-accent-500 underline">查看评论 #{{ id }}</RouterLink>
+            </nav>
           </div>
         </Card>
       </div>
@@ -444,10 +465,14 @@ const historyTitle = computed(() => {
           <div
             v-for="h in history"
             :key="h.id"
-            class="rounded-lg border border-ink-800 bg-ink-900 p-3"
+            class="rounded-lg border p-3 transition-colors"
+            :class="activeHistory?.id === h.id ? 'border-accent-500 bg-accent-500/10 ring-1 ring-accent-500/40' : 'border-ink-800 bg-ink-900 hover:border-ink-600'"
           >
-            <button class="w-full text-left" @click="activeHistory = h">
-              <div class="truncate text-[13px] font-medium text-ink-100">{{ h.datasetName }}</div>
+            <button class="w-full rounded text-left focus-visible:outline-2 focus-visible:outline-accent-500" :aria-pressed="activeHistory?.id === h.id" @click="activeHistory = h">
+              <div class="flex items-center justify-between gap-2">
+                <span class="truncate text-[13px] font-medium text-ink-100">{{ h.datasetName }}</span>
+                <span v-if="activeHistory?.id === h.id" class="shrink-0 rounded bg-accent-500/15 px-1.5 py-0.5 text-[11px] text-accent-500">当前查看</span>
+              </div>
               <div class="mt-0.5 text-[11px] text-ink-400">{{ formatTime(h.createdAt) }}</div>
             </button>
             <div class="mt-2 flex gap-1">

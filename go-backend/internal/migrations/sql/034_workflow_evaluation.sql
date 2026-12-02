@@ -1,0 +1,1 @@
+ALTER TABLE workflow_jobs ADD COLUMN evaluationRunId BIGINT UNSIGNED NULL;

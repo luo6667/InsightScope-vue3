@@ -245,7 +245,7 @@ export function topicOption(stats: DatasetStats, palette: ChartPalette): ECharts
 }
 
 export function wordcloudOption(stats: DatasetStats, palette: ChartPalette): EChartsOption {
-  // 圆形散落词云（评价词典提取的真词），仅水平排布保持可读
+  // 展示已保存的 AI 关键词及其关联评论数，仅水平排布保持可读。
   // 颜色按词名稳定 hash，避免每次渲染随机变色抖动
   const colorOf = (name: string) => {
     let h = 0

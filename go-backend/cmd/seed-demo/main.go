@@ -108,8 +108,8 @@ func writeFiles(directory string, rows []sample, effective time.Time) error {
 		}
 	}
 	manifest := map[string]any{"label": "合成演示数据", "product": "虚构商城售后系统", "totalRows": len(rows),
-		"effectiveAt": effective.Format(time.RFC3339), "beforeWindow": "2026-11-13 至 2026-11-20", "afterWindow": "2026-11-20 至 2026-11-27",
-		"note": "评论、账号、时间线和改善幅度均为程序生成，仅用于功能演示；不可表述为真实业务效果"}
+		"effectiveAt": effective.Format(time.RFC3339),
+		"note":        "评论、账号及处理时间线均为程序生成，仅用于功能演示；已解决为人工处理状态，不代表已验证修复效果"}
 	encoded, _ := json.MarshalIndent(manifest, "", "  ")
 	return os.WriteFile(filepath.Join(directory, "manifest.json"), append(encoded, '\n'), 0644)
 }
@@ -172,9 +172,12 @@ func seed(rows []sample, effective time.Time) error {
 			if err := tx.Create(&data.ProblemCommentLink{CommentID: comment.ID, ProblemID: cards[row.Theme].ID, AssignedAt: row.CreatedAt}).Error; err != nil {
 				return err
 			}
-			if row.Theme == "客服与售后" && !row.Timestamp.Before(effective) && cards[row.Theme].RecurrenceAt == nil {
+			if row.Theme == "客服与售后" && row.Sentiment == "neg" && !row.Timestamp.Before(effective) && row.CreatedAt.After(effective) {
 				at, id := row.CreatedAt, comment.ID
 				cards[row.Theme].RecurrenceAt, cards[row.Theme].RecurrenceCommentID = &at, &id
+				if err := tx.Create(&data.ProblemEvent{ProblemID: cards[row.Theme].ID, Kind: "recurrence", Detail: fmt.Sprintf("修复后出现新增同类负面反馈，评论 #%d", id), CreatedAt: at}).Error; err != nil {
+					return err
+				}
 			}
 		}
 		for _, card := range cards {
