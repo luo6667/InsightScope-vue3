@@ -86,7 +86,7 @@ func (s Server) createProblemReport(c *gin.Context) {
 		case "ignored":
 			metrics["ignored"] = metrics["ignored"].(int) + 1
 		}
-		lines = append(lines, fmt.Sprintf("### %s（%d 条；%s / %s）", card.Title, count, card.Status, card.Priority))
+		lines = append(lines, fmt.Sprintf("### %s（%d 条；%s / %s）", card.Title, count, problemStatusLabel(card.Status), problemPriorityLabel(card.Priority)))
 		if card.AssigneeID != nil {
 			name := userNames[*card.AssigneeID]
 			if name == "" {
@@ -115,7 +115,7 @@ func (s Server) createProblemReport(c *gin.Context) {
 						actor = "历史成员"
 					}
 				}
-				lines = append(lines, fmt.Sprintf("- %s · %s · %s", event.CreatedAt.Format(time.RFC3339), actor, strings.ReplaceAll(event.Detail, "\n", " ")))
+				lines = append(lines, fmt.Sprintf("- %s · %s · %s", event.CreatedAt.Format(time.RFC3339), actor, strings.ReplaceAll(problemEventDetail(event), "\n", " ")))
 			}
 		}
 		if card.EffectiveAt != nil && card.Status == "resolved" {

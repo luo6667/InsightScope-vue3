@@ -92,6 +92,16 @@ for (const width of [1280, 390]) {
   })
 }
 
+test('processing history displays Chinese status and priority labels', async ({ page }) => {
+  const detail = '待研判 → 已解决；优先级 中 → 高；实际生效 2026-08-07T06:25:00Z；备注 medium 保留原文'
+  await page.route('**/api/datasets/7/problems/1**', route => route.fulfill({ json: { problem: cards[0], comments: [], events: [{ id: 1, kind: 'update', actorId: 1, createdAt: '2026-12-02T06:58:24Z', detail }], page: 1 } }))
+  await page.goto('/problems?dataset=7&problem=1')
+  await page.getByRole('tab', { name: /^处理记录/ }).click()
+  await expect(page.getByText(detail, { exact: false })).toBeVisible()
+  await expect(page.getByText('pending → resolved', { exact: false })).toHaveCount(0)
+  await expect(page.getByText('优先级 medium → high', { exact: false })).toHaveCount(0)
+})
+
 test('AI suggestions support filtering, select all, and partial failures', async ({ page }) => {
   await page.getByRole('button', { name: 'AI 整理' }).click()
   const dialog = page.getByRole('dialog', { name: 'AI 整理' })

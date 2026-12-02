@@ -226,6 +226,9 @@ func (s Server) getProblem(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "服务器内部错误"})
 		return
 	}
+	for i := range events {
+		events[i].Detail = problemEventDetail(events[i])
+	}
 	c.JSON(200, gin.H{"problem": problemJSON(card, count, 0), "comments": comments, "events": events, "page": page})
 }
 
@@ -319,7 +322,7 @@ func (s Server) updateProblem(c *gin.Context) {
 		if previous.Title == strings.TrimSpace(body.Title) && previous.Status == body.Status && previous.Priority == body.Priority && note == "" && sameOptionalID(previous.AssigneeID, card.AssigneeID) && sameDueAt(previous.DueAt, card.DueAt) {
 			return nil
 		}
-		detail := fmt.Sprintf("%s → %s；优先级 %s → %s", previous.Status, body.Status, previous.Priority, body.Priority)
+		detail := fmt.Sprintf("%s → %s；优先级 %s → %s", problemStatusLabel(previous.Status), problemStatusLabel(body.Status), problemPriorityLabel(previous.Priority), problemPriorityLabel(body.Priority))
 		if !sameOptionalID(previous.AssigneeID, card.AssigneeID) {
 			if card.AssigneeID == nil {
 				detail += "；取消负责人"
