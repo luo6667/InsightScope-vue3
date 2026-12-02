@@ -36,6 +36,7 @@ Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统�
 | `POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout` | 登录、恢复会话、退出 |
 | `GET/POST/PATCH /api/users[/:userId]` | 成员列表、管理员创建和停用账号 |
 | `DELETE /api/users/:userId` | 管理员删除其他成员；清除会话和授权、取消问题指派，保留评论与处理历史；不能删除自己 |
+| `GET /api/datasets/:id/problems/:problemId/comparison` | 问题时段对比，必填 `fromA/toA/fromB/toB`，返回各时段全部评论、问题关联数、未归类数和占比；仅需查看权限 |
 | `GET /api/datasets` | 返回数据集列表和评论计数 |
 | `POST /api/datasets` | 创建内置场景、导入评论或创建定时抓取数据集 |
 | `GET /api/scenarios` | 返回三个内置场景的名称、说明和评论数量 |
@@ -82,6 +83,8 @@ Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统�
 | `DELETE /api/alerts/rules/:id` | 删除告警规则 |
 | `GET /api/alerts` | 返回告警列表，可按数据集筛选并设置 `limit`、`skip` |
 | `GET /api/alerts/:id/context` | 查询告警触发评论和关联的问题卡片 |
+
+评论列表和导出支持可选 `problemId`，与 `from/to` 一起筛选当前关联的反馈；问题必须属于当前评论集且未合并，不能选择好评类型。问题对比按评论发生时间（含两端）统计，不额外筛选情感；分母为同期全部评论，包含好评和未归类。没有同期评论时占比为 `null`，有评论而无该问题反馈时为 `0`。对比读取同一事务快照并绕过情感统计缓存；归入、移出和合并后重新查询即可看到当前归属。
 | `PATCH /api/alerts/:id/ack` | 确认告警 |
 | `POST /api/ai` | 使用用户配置的模型转发 SSE 流式报告 |
 

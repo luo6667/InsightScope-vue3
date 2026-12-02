@@ -20,6 +20,7 @@ import type {
   ImportComment,
   ProblemCard,
   ProblemComment,
+  ProblemComparison,
   ProblemEvent,
   ProblemPriority,
   ProblemReport,
@@ -78,6 +79,8 @@ export const getComment = (datasetId: string, commentId: string) =>
   )
 export const listProblems = (datasetId: string) =>
   get<{ problems: ProblemCard[] }>(`/datasets/${datasetId}/problems`).then((r) => r.problems)
+export const getProblemComparison = (datasetId: string, problemId: string, params: Record<string, string>) =>
+  get<ProblemComparison>(`/datasets/${datasetId}/problems/${problemId}/comparison`, params)
 export const createProblem = (datasetId: string, title: string) =>
   post<{ problem: ProblemCard }>(`/datasets/${datasetId}/problems`, { title }).then(
     (r) => r.problem,

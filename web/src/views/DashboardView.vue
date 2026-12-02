@@ -23,6 +23,7 @@ import {
   wordcloudOption,
 } from '@/components/dashboard/options'
 import OverviewStats from '@/components/dashboard/OverviewStats.vue'
+import { periodParams, validPeriod } from '@/components/dashboard/periods'
 import RecentComments from '@/components/dashboard/RecentComments.vue'
 import type { RangeValue } from '@/components/dashboard/types'
 import DatasetPicker from '@/components/DatasetPicker.vue'
@@ -48,14 +49,6 @@ function daysAgo(n: number): string {
  * 原先发 `${date}T00:00:00`（无时区）会被后端按**服务器时区**解析，浏览器与服务器时区不一致时，
  * 「最近 7 天」会整体偏移；这里统一按浏览器本地日边界取绝对时刻（同 TZ 下结果完全一致）。
  */
-function localDayStart(date: string): string {
-  return new Date(`${date}T00:00:00`).toISOString()
-}
-
-function localDayEnd(date: string): string {
-  return new Date(`${date}T23:59:59.999`).toISOString()
-}
-
 const invalidate = useInvalidateDataset()
 // 当前主题（模块级单例）：图表的调色板依赖它，切换深浅色时自动重算
 const { theme } = useTheme()
@@ -74,14 +67,8 @@ const { data: commentsRes } = useComments(datasetId, commentParams)
 // 时段对比：最近 7 天 vs 前 7 天
 const rangeA = ref<RangeValue>({ from: daysAgo(7), to: daysAgo(0) })
 const rangeB = ref<RangeValue>({ from: daysAgo(14), to: daysAgo(8) })
-const rangeAParams = computed<Record<string, unknown>>(() => ({
-  from: localDayStart(rangeA.value.from),
-  to: localDayEnd(rangeA.value.to),
-}))
-const rangeBParams = computed<Record<string, unknown>>(() => ({
-  from: localDayStart(rangeB.value.from),
-  to: localDayEnd(rangeB.value.to),
-}))
+const rangeAParams = computed(() => validPeriod(rangeA.value) ? periodParams(rangeA.value) : undefined)
+const rangeBParams = computed(() => validPeriod(rangeB.value) ? periodParams(rangeB.value) : undefined)
 const { data: statsA } = useDatasetStats(datasetId, rangeAParams)
 const { data: statsB } = useDatasetStats(datasetId, rangeBParams)
 
@@ -287,6 +274,7 @@ const handleSaved = () => {
         :live-comments="liveComments"
       />
       <ChartGrid
+        :dataset-id="datasetId"
         :stats="stats"
         :chart-options="chartOptions"
         :topic-filter="topicFilter"
