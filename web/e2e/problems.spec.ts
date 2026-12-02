@@ -424,6 +424,24 @@ test('dashboard loads the deferred charts', async ({ page }) => {
   console.log(`Dashboard mock: charts visible after ${Date.now() - start} ms`)
 })
 
+test('settings remove the dictionary and dashboard explains saved AI keywords', async ({ page }) => {
+  await page.goto('/settings')
+  await expect(page.getByRole('button', { name: '保存词典' })).toHaveCount(0)
+  await expect(page.getByText('自定义关键词词典', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '保存设置', exact: true })).toBeVisible()
+  const dictionaryRequests: string[] = []
+  page.on('request', request => { if (new URL(request.url()).searchParams.has('dictionary')) dictionaryRequests.push(request.url()) })
+  await page.route('**/api/datasets/7/stats**', route => route.fulfill({ json: { total: 3, analyzed: 2, sentiment: { pos: 1, neu: 1, neg: 1 }, topics: [], keywords: [{ word: 'AI识别的业务关键词', count: 2 }], trend: [] } }))
+  await page.route('**/api/datasets/7/comments**', route => route.fulfill({ json: { comments: [], total: 0, page: 1 } }))
+  await page.goto('/dashboard?dataset=7')
+  await expect(page.getByText('关键词云（AI 分析结果）', { exact: true })).toBeVisible()
+  await expect(page.getByText('汇总已分析 2 / 3 条评论的关键词；同一关键词在每条评论中只计一次。')).toBeVisible()
+  expect(dictionaryRequests).toEqual([])
+  await page.route('**/api/datasets/7/stats**', route => route.fulfill({ json: { total: 3, analyzed: 3, sentiment: { pos: 1, neu: 1, neg: 1 }, topics: [], keywords: [], trend: [] } }))
+  await page.reload()
+  await expect(page.getByText('已分析评论暂未提取到关键词。')).toBeVisible()
+})
+
 test('members with dataset view permission can play, change speed, and stop replay', async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { user: { ...user, id: '2', role: 'member' }, csrfToken: 'test' } }))
   await page.route('**/api/datasets/7/stats**', route => route.fulfill({ json: { total: 2, analyzed: 2, sentiment: { pos: 1, neu: 0, neg: 1 }, topics: [], keywords: [], trend: [] } }))

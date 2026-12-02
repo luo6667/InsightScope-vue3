@@ -32,7 +32,6 @@ import { useComments, useDatasets, useDatasetStats } from '@/composables/useData
 import { useDatasetSocket } from '@/composables/useDatasetSocket'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
 import { useTheme } from '@/composables/useTheme'
-import { customDictKey } from '@/lib/customDict'
 import { errMsg } from '@/lib/errors'
 import { getSocket } from '@/lib/socket'
 
@@ -63,11 +62,7 @@ const { theme } = useTheme()
 const { datasetId, setDatasetId } = useCurrentDataset()
 
 const { data: datasets } = useDatasets()
-// 自定义词典：加入词云统计（localStorage，设置页配置）
-const dictKey = customDictKey()
-const dictParam: Record<string, unknown> | undefined = dictKey ? { dictionary: dictKey } : undefined
-
-const { data: stats } = useDatasetStats(datasetId, dictParam)
+const { data: stats } = useDatasetStats(datasetId)
 // 主题钻取：点击主题图后按主题筛选评论
 const topicFilter = ref<string | null>(null)
 const commentParams = computed<Record<string, unknown>>(() => ({
@@ -82,12 +77,10 @@ const rangeB = ref<RangeValue>({ from: daysAgo(14), to: daysAgo(8) })
 const rangeAParams = computed<Record<string, unknown>>(() => ({
   from: localDayStart(rangeA.value.from),
   to: localDayEnd(rangeA.value.to),
-  ...dictParam,
 }))
 const rangeBParams = computed<Record<string, unknown>>(() => ({
   from: localDayStart(rangeB.value.from),
   to: localDayEnd(rangeB.value.to),
-  ...dictParam,
 }))
 const { data: statsA } = useDatasetStats(datasetId, rangeAParams)
 const { data: statsB } = useDatasetStats(datasetId, rangeBParams)

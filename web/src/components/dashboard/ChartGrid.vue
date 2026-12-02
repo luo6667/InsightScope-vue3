@@ -102,11 +102,14 @@ const topicEvents = { click: onTopicClick }
         </div>
       </Card>
       <Card>
-        <CardHeader title="关键词云（内容词频）">
+        <CardHeader title="关键词云（AI 分析结果）">
           <template #icon><MessageSquareText :size="15" /></template>
         </CardHeader>
         <div class="p-3">
-          <EChart :option="chartOptions.wordcloud" class="h-52" />
+          <p class="mb-2 text-xs text-ink-400">汇总已分析 {{ stats.analyzed }} / {{ stats.total }} 条评论的关键词；同一关键词在每条评论中只计一次。</p>
+          <NotAnalyzed v-if="stats.analyzed === 0" h="h-52" />
+          <div v-else-if="!stats.keywords.length" class="flex h-52 items-center justify-center text-sm text-ink-400">已分析评论暂未提取到关键词。</div>
+          <EChart v-else :option="chartOptions.wordcloud" class="h-52" />
         </div>
       </Card>
     </div>
