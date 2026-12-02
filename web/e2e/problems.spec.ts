@@ -19,6 +19,7 @@ test.beforeEach(async ({ page }) => {
     const method = route.request().method()
     if (path === '/api/auth/status') return route.fulfill({ json: { user, csrfToken: 'test' } })
     if (path === '/api/datasets') return route.fulfill({ json: { datasets: [{ id: '7', name: '测试评论集', permissions: ['view', 'manage_problems'] }] } })
+    if (path.endsWith('/classification-runs') && method === 'POST') return route.fulfill({ json: { run: { id: '1' } } })
     if (path === '/api/users') return route.fulfill({ json: { users: [user] } })
     if (path.endsWith('/analysis') && method === 'GET') return route.fulfill({ json: { job: null } })
     if (path.endsWith('/problems/unassigned')) return route.fulfill({ json: { comments, total: comments.length, page: 1 } })
@@ -269,6 +270,7 @@ test('switching datasets waits for fresh comments before enabling AI', async ({ 
   await page.route('**/api/datasets/8/**', async route => {
     const path = new URL(route.request().url()).pathname
     if (path.endsWith('/unassigned')) { await gate; return route.fulfill({ json: { comments: [{ id: '20', content: '新评论集原文' }], total: 1, page: 1 } }) }
+    if (path.endsWith('/classification-runs')) return route.fulfill({ json: { run:{id:'2'} } })
     if (path.endsWith('/problems')) return route.fulfill({ json: { problems: [secondCard] } })
     if (path.endsWith('/problems/8')) return route.fulfill({ json: { problem: secondCard, comments: [], events: [], page: 1 } })
     return route.fulfill({ json: { job: null } })
@@ -657,37 +659,38 @@ test('ongoing workflow controls remain usable without a locally saved key', asyn
   await expect(page.getByRole('button', { name: '继续自动流程' })).toBeEnabled()
 })
 
-test('quality review can label praise before a praise category exists', async ({ page }) => {
+test('quality review can label praise without changing business categories', async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { user: { ...user, id: '2', role: 'member', displayName: '售后处理专员小王' }, csrfToken: 'test' } }))
-  await page.route('**/api/datasets/7/classification-labels/sample', route => route.fulfill({ json: { sampled: 0, total: 1 } }))
-  await page.route('**/api/datasets/7/problems', (route) => route.fulfill({ json: { problems: [cards[0]] } }))
-  await page.route('**/api/datasets/7/classification-labels*', (route) => route.fulfill({ json: { items: [{ id: '9', commentId: '11', content: '体验很好', predictedProblemId: null, goldProblemId: null, reviewedAt: null }], total: 1 } }))
-  await page.route('**/api/datasets/7/classification-quality', (route) => route.fulfill({ json: { labeled: 0, wrong: 0, missed: 0, positive: 0, examples: [], confusion: {}, strata: { assigned: { labeled: 0, wrong: 0 }, unassigned: { labeled: 0, missed: 0 } } } }))
+  const run = { id: '9', source: 'assist', model: 'mock', status: 'completed', createdAt: '2026-12-02T08:00:00Z' }
+  await page.route('**/api/datasets/7/classification-runs', route => route.fulfill({ json: { runs: [run] } }))
+  await page.route('**/api/datasets/7/classification-runs/9?*', route => route.fulfill({ json: { run, accuracy: null, metrics: {total:1,valid:1,failed:0,pending:0,sampled:1,reviewed:0,correct:0}, items: [{ id:'1',commentId:'11',content:'体验很好',kind:'uncertain',predictionTitle:'暂不归类',reviewedAt:null }], previous:{} } }))
+  await page.route('**/api/datasets/7/classification-runs/9/predictions/1', route => route.fulfill({ json:{ok:true} }))
+  const businessWrites:string[]=[]
+  page.on('request', request => {if(request.method()==='POST' && request.url().includes('/problems'))businessWrites.push(request.url())})
   await page.reload()
   await page.getByRole('link', { name: '归类评估', exact: true }).click()
   await expect(page).toHaveURL(/quality\?dataset=7/)
   await expect(page.getByRole('heading', { name: '归类质量评估' })).toBeVisible()
   await expect(page.getByRole('link', { name: '成员管理', exact: true })).toHaveCount(0)
-  const sampled = page.waitForRequest(request => request.url().endsWith('/classification-labels/sample') && request.method() === 'POST')
-  await page.getByRole('button', { name: '分层抽取最多 150 条样本' }).click()
-  await sampled
-  await expect(page.getByText('新增 0 条待标注样本')).toBeVisible()
-  await page.locator('select').filter({ has: page.locator('option[value="__praise"]') }).selectOption('__praise')
-  const saved = page.waitForRequest((request) => request.url().endsWith('/classification-labels/9') && request.method() === 'PATCH')
-  await page.getByRole('button', { name: '确认正确归属' }).click()
-  expect((await saved).postDataJSON()).toMatchObject({ goldProblemId: '2' })
+  await expect(page.getByText('暂无评估', {exact:true})).toBeVisible()
+  await page.getByLabel('人工标注归属').selectOption('praise')
+  const saved=page.waitForRequest(request=>request.url().endsWith('/predictions/1')&&request.method()==='PATCH')
+  await page.getByRole('button',{name:'确认正确归属'}).click()
+  expect((await saved).postDataJSON()).toEqual({kind:'praise'})
+  expect(businessWrites).toEqual([])
 })
 
 test('view-only employees can inspect quality results but cannot label', async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { user: { ...user, id: '2', role: 'member' }, csrfToken: 'test' } }))
   await page.route('**/api/datasets', route => route.fulfill({ json: { datasets: [{ id: '7', name: '测试评论集', permissions: ['view'] }] } }))
-  await page.route('**/api/datasets/7/classification-labels*', route => route.fulfill({ json: { items: [{ id: '9', commentId: '11', content: '体验很好', predictedProblemId: null, goldProblemId: null, reviewedAt: null }], total: 1 } }))
-  await page.route('**/api/datasets/7/classification-quality', route => route.fulfill({ json: { labeled: 0, wrong: 0, missed: 0, positive: 0, examples: [], confusion: {}, strata: { assigned: { labeled: 0, wrong: 0 }, unassigned: { labeled: 0, missed: 0 } } } }))
+  const run={id:'9',source:'automation',model:'mock',status:'completed',createdAt:'2026-12-02T08:00:00Z'}
+  await page.route('**/api/datasets/7/classification-runs',route=>route.fulfill({json:{runs:[run]}}))
+  await page.route('**/api/datasets/7/classification-runs/9?*',route=>route.fulfill({json:{run,accuracy:null,metrics:{total:1,valid:1,failed:0,pending:0,sampled:1,reviewed:0,correct:0},items:[{id:'1',commentId:'11',content:'体验很好',predictionTitle:'暂不归类',kind:'uncertain',reviewedAt:null}],previous:{}}}))
   await page.goto('/quality?dataset=7')
   await expect(page.getByRole('link', { name: '归类评估', exact: true })).toHaveCount(0)
   await expect(page.getByText('当前评论集仅可查看质检结果，抽样和标注需要“处理问题”权限。')).toBeVisible()
   await expect(page.getByText('体验很好', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '确认正确归属' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '分层抽取最多 150 条样本' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '抽取本轮最多 150 条核对样本' })).toHaveCount(0)
   await expect(page.getByLabel('人工标注归属')).toBeDisabled()
 })

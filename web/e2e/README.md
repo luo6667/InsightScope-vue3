@@ -1,5 +1,7 @@
 # 浏览器回归测试
 
+`ai-evaluation.spec.ts` 覆盖最新轮次与历史切换、暂无评估和 0% 区别、分子分母与失败排除、独立人工答案、AI 原判断固定、桌面/390px 和键盘核对。`quality-pagination.spec.ts` 检查新轮次样本按 10/10/3 分页及保存后保持页码。员工质检用例使用新接口，并保证标好评不创建业务类型。后端 `evaluation_mysql_test.go` 用模拟 SSE、自动 Worker 及隔离 MySQL 验证原始判断、重试轮次、抽样上限、合并评分冻结、中断恢复和旧标注迁移边界。
+
 `problem-comparison.spec.ts` 覆盖按问题统计、占比与未归类提示、时间重叠和天数差异、空时段与零关联区别、只读弹窗分页/滚动/键盘/重试、失效类型、评论集切换和在途响应隔离。`dashboard-periods.spec.ts` 同时保证整个评论集模式仍保留两侧独立空状态。均使用模拟 API，不调用 AI 或改写业务数据。
 
 安装 Google Chrome，在 `web` 目录执行 `npm install` 和 `npm run test:e2e`。测试启动独立的本地 Vite 服务，模拟 API、AI 和实时连接，不访问业务数据库或付费模型。测试覆盖归类确认、部分失败、停止和重试、问题合并、评论移动、窄屏、滚动及键盘焦点。

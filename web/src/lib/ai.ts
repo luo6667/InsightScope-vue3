@@ -31,6 +31,7 @@ export async function streamChat(
   onDelta: (text: string) => void,
   signal?: AbortSignal,
   purpose: 'report' | 'problem' = 'report',
+  evaluation?: { runId: string; commentIds: string[] },
 ): Promise<string> {
   const base = cfg.baseUrl.trim().replace(/\/+$/, '')
   const key = cfg.apiKey.trim().replace(/\s+/g, '')
@@ -61,6 +62,7 @@ export async function streamChat(
       model: cfg.model.trim(),
       messages,
       temperature: cfg.temperature,
+      evaluation,
     }),
     signal,
     credentials: 'include',
@@ -85,6 +87,7 @@ export async function streamChat(
   const decoder = new TextDecoder()
   let buffer = ''
   let full = ''
+  let evaluationError = ''
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
@@ -97,7 +100,11 @@ export async function streamChat(
       const data = t.slice(5).trim()
       if (!data || data === '[DONE]') continue
       try {
-        const j = JSON.parse(data) as { choices?: { delta?: { content?: string } }[] }
+        const j = JSON.parse(data) as {
+          choices?: { delta?: { content?: string } }[]
+          evaluationError?: string
+        }
+        if (j.evaluationError) evaluationError = j.evaluationError
         const delta = j.choices?.[0]?.delta?.content ?? ''
         if (delta) {
           full += delta
@@ -108,5 +115,6 @@ export async function streamChat(
       }
     }
   }
+  if (evaluationError) throw new Error(evaluationError)
   return full
 }
