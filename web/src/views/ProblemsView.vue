@@ -320,7 +320,7 @@ watch(
 )
 watch(selectedId, async (id) => {
   if (!id || !datasetId.value) return
-  activeTab.value = category.value === 'praise' ? 'linked' : 'unassigned'
+  activeTab.value = 'linked'
   expandedComments.value.clear()
   unassignedPage.value = 1
   if (detailPage.value !== 1) {
@@ -400,10 +400,14 @@ async function addCard() {
   }, '问题卡片已创建')
 }
 function switchCategory(value: 'problem' | 'praise') {
+  if (category.value === value) {
+    activeTab.value = 'linked'
+    return
+  }
   category.value = value
   selectedId.value = value === 'praise' ? praise.value?.id ?? '' : cards.value[0]?.id ?? ''
   detail.value = null
-  activeTab.value = value === 'praise' ? 'linked' : 'unassigned'
+  activeTab.value = 'linked'
   if (!selectedId.value) trend.value = null
 }
 async function moveComment(commentId: string, destination: 'praise' | string) {
@@ -620,6 +624,7 @@ function toggleComment(id: string) {
 }
 function selectCard(id: string) {
   selectedId.value = id
+  activeTab.value = 'linked'
   void router.replace({ query: { ...route.query, problem: id } })
 }
 </script>
@@ -770,21 +775,25 @@ function selectCard(id: string) {
             tabindex="0"
           >
             <Card v-if="category === 'praise' && !praise" class="p-4 text-sm text-ink-400">暂无好评，确认 AI 好评建议后会显示在这里。</Card>
-            <button v-if="category === 'praise' && praise" class="w-full text-left" @click="selectCard(praise.id)"><Card class="p-3 border-accent-600"><div class="text-sm font-medium">好评</div><div class="mt-2 text-xs text-ink-400">{{ praise.commentCount }} 条反馈</div></Card></button>
+            <button v-if="category === 'praise' && praise" class="w-full rounded-xl text-left focus-visible:outline-2 focus-visible:outline-accent-500" :aria-pressed="selectedId === praise.id" @click="selectCard(praise.id)"><Card class="border-accent-500 p-3 ring-1 ring-inset ring-accent-500/60"><div class="flex items-center justify-between gap-2"><span class="text-sm font-medium">好评</span><span class="shrink-0 rounded bg-accent-500/15 px-1.5 py-0.5 text-[11px] text-accent-500">当前查看</span></div><div class="mt-2 text-xs text-ink-400">{{ praise.commentCount }} 条反馈</div></Card></button>
             <Card v-if="category === 'problem' && !cards.length" class="p-4 text-sm text-ink-400"
               >暂无问题卡片，可手动创建或使用 AI 辅助归类。</Card
             >
             <button
               v-for="card in category === 'problem' ? cards : []"
               :key="card.id"
-              class="w-full text-left"
+              class="w-full rounded-xl text-left focus-visible:outline-2 focus-visible:outline-accent-500"
+              :aria-pressed="selectedId === card.id"
               @click="selectCard(card.id)"
             >
               <Card
                 class="p-3 transition-colors hover:border-accent-600"
-                :class="selectedId === card.id ? 'border-accent-600' : ''"
+                :class="selectedId === card.id ? 'border-accent-500 bg-accent-500/10 ring-1 ring-inset ring-accent-500/60' : ''"
               >
-                <div class="text-sm font-medium text-ink-100">{{ card.title }}</div>
+                <div class="flex items-start justify-between gap-2">
+                  <span class="min-w-0 break-words text-sm font-medium text-ink-100">{{ card.title }}</span>
+                  <span v-if="selectedId === card.id" class="shrink-0 rounded bg-accent-500/15 px-1.5 py-0.5 text-[11px] text-accent-500">当前查看</span>
+                </div>
                 <div class="mt-2 flex items-center gap-2 text-xs text-ink-400">
                   <Badge>{{ statusLabel[card.status] }}</Badge
                   ><span>{{ card.commentCount }} 条反馈</span
