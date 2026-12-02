@@ -24,22 +24,34 @@ const labels = ref<Label[]>([])
 const quality = ref<Quality | null>(null)
 const total = ref(0)
 const page = ref(1)
+const pageSize = 10
+const loading = ref(false)
+let loadRound = 0
 const choices = ref<Record<string, string>>({})
 const busy = ref(false)
-const pages = computed(() => Math.max(1, Math.ceil(total.value / 20)))
+const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 const nameOf = (id: number | null) => cards.value.find((card) => Number(card.id) === id)?.title ?? (id ? `问题 #${id}` : '暂不归类')
 
 async function reload() {
   if (!datasetId.value) return
   const id = datasetId.value
-  const [cardRows, list, metrics] = await Promise.all([
-    listProblems(id),
-    get<{ items: Label[]; total: number }>(`/datasets/${id}/classification-labels`, { page: page.value }),
-    get<Quality>(`/datasets/${id}/classification-quality`),
-  ])
-  if (id !== datasetId.value) return
-  cards.value = cardRows; labels.value = list.items; total.value = list.total; quality.value = metrics
-  choices.value = Object.fromEntries(labels.value.map((row) => [row.id, row.reviewedAt ? String(row.goldProblemId ?? '') : String(row.predictedProblemId ?? '')]))
+  const currentPage = page.value
+  const round = ++loadRound
+  loading.value = true
+  try {
+    const [cardRows, list, metrics] = await Promise.all([
+      listProblems(id),
+      get<{ items: Label[]; total: number }>(`/datasets/${id}/classification-labels`, { page: currentPage, limit: pageSize }),
+      get<Quality>(`/datasets/${id}/classification-quality`),
+    ])
+    if (round !== loadRound || id !== datasetId.value || currentPage !== page.value) return
+    cards.value = cardRows; labels.value = list.items; total.value = list.total; quality.value = metrics
+    choices.value = Object.fromEntries(labels.value.map((row) => [row.id, row.reviewedAt ? String(row.goldProblemId ?? '') : String(row.predictedProblemId ?? '')]))
+  } catch (error) {
+    if (round === loadRound) toast.error(error instanceof Error ? error.message : '加载核对样本失败')
+  } finally {
+    if (round === loadRound) loading.value = false
+  }
 }
 watch(datasetId, () => { page.value = 1; void reload() }, { immediate: true })
 watch(page, () => { void reload() })
@@ -88,11 +100,13 @@ async function save(row: Label) {
       <p v-if="quality" class="text-xs text-ink-400">已归类层：已标注 {{ quality.strata.assigned.labeled }}，错误 {{ quality.strata.assigned.wrong }}；未归类层：已标注 {{ quality.strata.unassigned.labeled }}，漏归类 {{ quality.strata.unassigned.missed }}。结果仅代表已标注样本。</p>
       <Card v-if="quality" class="overflow-x-auto p-4"><h2 class="mb-2 text-sm font-medium">人工结果与系统预测</h2><table class="w-full text-left text-xs"><thead><tr><th class="p-2">人工标注 / 系统预测</th><th v-for="column in categories" :key="column.id" class="p-2">{{ column.label }}</th></tr></thead><tbody><tr v-for="row in categories" :key="row.id"><th class="p-2">{{ row.label }}</th><td v-for="column in categories" :key="column.id" class="p-2">{{ quality.confusion?.[row.id]?.[column.id] ?? 0 }}</td></tr></tbody></table><p class="mt-2 text-xs text-ink-400">仅统计已标注样本；问题类型之间的差异仍计入样本错误数。</p></Card>
       <Card class="p-5"><h2 class="mb-2 text-sm font-medium text-ink-100">待核对反馈 · {{ total }} 条样本</h2>
+        <p class="text-xs text-ink-400">每页 {{ pageSize }} 条评论</p>
+        <p v-if="loading" role="status" class="mt-2 text-xs text-ink-400">正在加载核对样本…</p>
         <div v-for="row in labels" :key="row.id" class="border-b border-ink-800 py-4 last:border-0">
           <p class="text-sm text-ink-200">{{ row.content }}</p><div class="mt-2 text-xs text-ink-500">系统预测：{{ nameOf(row.predictedProblemId) }} · {{ row.reviewedAt ? '已标注' : '待标注' }}</div>
-          <div class="mt-3 flex flex-wrap items-center gap-2"><Select v-model="choices[row.id]" aria-label="人工标注归属" :disabled="!canLabel || busy" class="max-w-xs"><option value="">暂不归类</option><option v-if="!cards.some((card) => card.kind === 'praise')" value="__praise">好评</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></Select><Button v-if="canLabel" size="sm" :disabled="busy" @click="save(row)">确认正确归属</Button></div>
+          <div class="mt-3 flex flex-wrap items-center gap-2"><Select v-model="choices[row.id]" aria-label="人工标注归属" :disabled="!canLabel || busy || loading" class="max-w-xs"><option value="">暂不归类</option><option v-if="!cards.some((card) => card.kind === 'praise')" value="__praise">好评</option><option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option></Select><Button v-if="canLabel" size="sm" :disabled="busy || loading" @click="save(row)">确认正确归属</Button></div>
         </div>
-        <div class="mt-4 flex items-center gap-3 text-xs text-ink-400">第 {{ page }} / {{ pages }} 页<Button size="sm" :disabled="page <= 1" @click="page--">上一页</Button><Button size="sm" :disabled="page >= pages" @click="page++">下一页</Button></div>
+        <div class="mt-4 flex flex-wrap items-center gap-3 text-xs text-ink-400">第 {{ page }} / {{ pages }} 页<Button size="sm" :disabled="busy || loading || page <= 1" @click="page--">上一页</Button><Button size="sm" :disabled="busy || loading || page >= pages" @click="page++">下一页</Button></div>
       </Card>
       <Card v-if="quality?.examples.length" class="p-5"><h2 class="text-sm font-medium text-ink-100">误判样例（{{ quality.wrong }}）</h2><div v-for="item in quality.examples" :key="item.commentId" class="mt-3 border-t border-ink-800 pt-3 text-xs text-ink-300">{{ item.content }}<div class="mt-1 text-ink-500">预测：{{ nameOf(item.predictedProblemId) }} → 人工：{{ nameOf(item.goldProblemId) }}</div></div></Card>
     </template>

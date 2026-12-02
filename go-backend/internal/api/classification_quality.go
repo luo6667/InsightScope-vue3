@@ -97,6 +97,10 @@ func (s Server) listClassificationLabels(c *gin.Context) {
 	if !ok {
 		return
 	}
+	limit, ok := commentPageInt(c, "limit", 20)
+	if !ok {
+		return
+	}
 	datasetID := strconv.FormatUint(id, 10)
 	var total int64
 	if err := s.DB.WithContext(c).Model(&data.ClassificationLabel{}).Where("datasetId = ?", datasetID).Count(&total).Error; err != nil {
@@ -104,7 +108,7 @@ func (s Server) listClassificationLabels(c *gin.Context) {
 		return
 	}
 	var rows []data.ClassificationLabel
-	if err := s.DB.WithContext(c).Where("datasetId = ?", datasetID).Order("reviewedAt IS NOT NULL, id ASC").Offset((page - 1) * 20).Limit(20).Find(&rows).Error; err != nil {
+	if err := s.DB.WithContext(c).Where("datasetId = ?", datasetID).Order("reviewedAt IS NOT NULL, id ASC").Offset((page - 1) * limit).Limit(limit).Find(&rows).Error; err != nil {
 		c.JSON(500, gin.H{"error": "查询失败"})
 		return
 	}
@@ -134,7 +138,7 @@ func (s Server) listClassificationLabels(c *gin.Context) {
 			"content": content, "predictedProblemId": row.PredictedProblemID, "goldProblemId": row.GoldProblemID,
 			"reviewedAt": row.ReviewedAt})
 	}
-	c.JSON(200, gin.H{"items": items, "total": total, "page": page})
+	c.JSON(200, gin.H{"items": items, "total": total, "page": page, "limit": limit})
 }
 
 func (s Server) reviewClassificationLabel(c *gin.Context) {
