@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, ArrowRight, Layers3, Plus } from 'lucide-vue-next'
+import { AlertTriangle, ArrowRight, ChevronRight, Layers3, Plus } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -54,6 +54,7 @@ const interactionBusy = computed(() => busy.value || workflowActive.value)
 const category = ref<'problem' | 'praise'>('problem')
 const praise = ref<ProblemCard | null>(null)
 const praiseMoveTarget = ref('')
+const showAuxiliary = ref(false)
 type Suggestion = { commentId: string; content: string; problemId: string; newTitle: string; reason: string; selected: boolean; error: string }
 const suggestions = ref<Suggestion[]>([])
 const aiBusy = ref(false)
@@ -697,12 +698,17 @@ function selectCard(id: string) {
         <Button v-if="canHandle" size="sm" :disabled="interactionBusy || !newTitle.trim()" @click="addCard"
           ><Plus :size="14" />创建问题</Button
         >
-        <details v-if="canHandle"><summary class="cursor-pointer text-sm text-ink-400">辅助操作</summary>
-        <Button class="mt-2" size="sm" variant="outline" :disabled="aiBusy || workflowActive || !unassigned.length" @click="suggestProblems(false)">
-          {{ aiBusy ? 'AI 处理中…' : 'AI 辅助归类当前页' }}
-        </Button>
-        <span class="ml-2 text-xs text-ink-500">辅助归类建议需确认后才会写入</span>
-        </details>
+        <div v-if="canHandle" class="flex h-12 w-full min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:thin] sm:w-auto sm:flex-1">
+          <button type="button" class="flex h-9 shrink-0 items-center gap-1 rounded px-1 text-sm text-ink-400 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-accent-500" :aria-expanded="showAuxiliary" aria-controls="problem-auxiliary" @click="showAuxiliary = !showAuxiliary">
+            <ChevronRight :size="14" :class="{ 'rotate-90': showAuxiliary }" />辅助操作
+          </button>
+          <div v-show="showAuxiliary" id="problem-auxiliary" class="flex shrink-0 items-center gap-2 whitespace-nowrap">
+            <Button size="sm" variant="outline" :disabled="aiBusy || workflowActive || !unassigned.length" @click="suggestProblems(false)">
+              {{ aiBusy ? 'AI 处理中…' : 'AI 辅助归类当前页' }}
+            </Button>
+            <span class="text-xs text-ink-500">辅助归类建议需确认后才会写入</span>
+          </div>
+        </div>
       </div>
       <div v-if="canHandle && cards.length >= 2" class="mt-3 flex flex-wrap items-center gap-2 text-sm">
         <span class="text-ink-400">类型 {{ cards.length }}/10</span>

@@ -329,7 +329,9 @@ const historyTitle = computed(() => {
         <button
           v-for="item in problemReports"
           :key="item.id"
-          class="rounded-lg border border-ink-700 px-3 py-1.5 text-xs text-ink-300 hover:border-accent-600"
+          class="rounded-lg border px-3 py-1.5 text-xs transition-colors hover:border-accent-600"
+          :class="activeProblemReport?.id === item.id ? 'border-accent-500 bg-accent-500/10 text-accent-500' : 'border-ink-700 text-ink-300'"
+          :aria-pressed="activeProblemReport?.id === item.id"
           @click="activeProblemReport = item"
         >
           {{ formatTime(item.createdAt) }} · {{ item.metrics.problems }} 个问题
@@ -463,10 +465,14 @@ const historyTitle = computed(() => {
           <div
             v-for="h in history"
             :key="h.id"
-            class="rounded-lg border border-ink-800 bg-ink-900 p-3"
+            class="rounded-lg border p-3 transition-colors"
+            :class="activeHistory?.id === h.id ? 'border-accent-500 bg-accent-500/10 ring-1 ring-accent-500/40' : 'border-ink-800 bg-ink-900 hover:border-ink-600'"
           >
-            <button class="w-full text-left" @click="activeHistory = h">
-              <div class="truncate text-[13px] font-medium text-ink-100">{{ h.datasetName }}</div>
+            <button class="w-full rounded text-left focus-visible:outline-2 focus-visible:outline-accent-500" :aria-pressed="activeHistory?.id === h.id" @click="activeHistory = h">
+              <div class="flex items-center justify-between gap-2">
+                <span class="truncate text-[13px] font-medium text-ink-100">{{ h.datasetName }}</span>
+                <span v-if="activeHistory?.id === h.id" class="shrink-0 rounded bg-accent-500/15 px-1.5 py-0.5 text-[11px] text-accent-500">当前查看</span>
+              </div>
               <div class="mt-0.5 text-[11px] text-ink-400">{{ formatTime(h.createdAt) }}</div>
             </button>
             <div class="mt-2 flex gap-1">
