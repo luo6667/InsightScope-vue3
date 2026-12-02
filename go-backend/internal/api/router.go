@@ -123,6 +123,7 @@ func (s Server) Router() *gin.Engine {
 	api.PATCH("/datasets/:id/classification-labels/:labelId", s.reviewClassificationLabel)
 	api.GET("/datasets/:id/classification-quality", s.classificationQuality)
 	api.GET("/datasets/:id/problems/:problemId", s.getProblem)
+	api.GET("/datasets/:id/problems/:problemId/comparison", s.problemComparison)
 	api.PATCH("/datasets/:id/problems/:problemId", s.updateProblem)
 	api.POST("/datasets/:id/problems/:problemId/recurrence/dismiss", s.dismissRecurrence)
 	api.POST("/datasets/:id/problems/:problemId/comments", s.assignProblemComment)

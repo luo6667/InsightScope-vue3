@@ -205,11 +205,28 @@ func TestAccountAndProblemWorkflowMySQL(t *testing.T) {
 	if result := call(http.MethodGet, path+"/trend", "", memberCookie, ""); result.Code != 404 {
 		t.Fatalf("removed trend route: %d %s", result.Code, result.Body.String())
 	}
+	viewGrant := fmt.Sprintf(`{"grants":[{"datasetId":%q,"permissions":["view"]}]}`, datasetID)
+	if result := call(http.MethodPut, "/api/users/"+fmt.Sprint(memberID)+"/dataset-permissions", viewGrant, adminCookie, adminCSRF); result.Code != 204 {
+		t.Fatalf("view grant: %d %s", result.Code, result.Body.String())
+	}
+	comparisonPath := path + "/comparison?fromA=2026-01-01&toA=2026-12-31&fromB=2025-01-01&toB=2025-12-31"
+	if result := call(http.MethodGet, comparisonPath, "", memberCookie, ""); result.Code != 200 {
+		t.Fatalf("view-only comparison: %d %s", result.Code, result.Body.String())
+	}
+	if result := call(http.MethodGet, "/api/datasets/"+datasetID+"/comments?problemId="+fmt.Sprint(card.ID), "", memberCookie, ""); result.Code != 200 {
+		t.Fatalf("view-only feedback: %d %s", result.Code, result.Body.String())
+	}
+	if result := call(http.MethodPatch, path, resolved, memberCookie, memberCSRF); result.Code != 403 {
+		t.Fatalf("view-only write: %d", result.Code)
+	}
 	if result := call(http.MethodPut, "/api/users/"+fmt.Sprint(memberID)+"/dataset-permissions", `{"grants":[]}`, adminCookie, adminCSRF); result.Code != 204 {
 		t.Fatalf("revoke: %d %s", result.Code, result.Body.String())
 	}
 	if result := call(http.MethodGet, path, "", memberCookie, ""); result.Code != 403 {
 		t.Fatalf("revoked problem visible: %d %s", result.Code, result.Body.String())
+	}
+	if result := call(http.MethodGet, comparisonPath, "", memberCookie, ""); result.Code != 403 {
+		t.Fatalf("revoked comparison: %d", result.Code)
 	}
 	deactivate := call(http.MethodPatch, "/api/users/"+fmt.Sprint(memberID), `{"displayName":"测试处理人","active":false}`, adminCookie, adminCSRF)
 	if deactivate.Code != 200 {

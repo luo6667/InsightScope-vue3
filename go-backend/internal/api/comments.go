@@ -52,6 +52,9 @@ func commentSourceURLs(db *gorm.DB, comments []data.Comment) (map[uint64]string,
 }
 
 func (s Server) listComments(c *gin.Context) {
+	if c.Query("problemId") != "" {
+		c.Header("Cache-Control", "no-store")
+	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil || len(c.Param("id")) > 64 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "ID 不合法"})
@@ -85,7 +88,7 @@ func (s Server) listComments(c *gin.Context) {
 		return
 	}
 	var comments []data.Comment
-	if err := query.Order("timestamp DESC").Offset((page - 1) * limit).Limit(limit).Find(&comments).Error; err != nil {
+	if err := query.Order("timestamp DESC, id DESC").Offset((page - 1) * limit).Limit(limit).Find(&comments).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器内部错误"})
 		return
 	}
