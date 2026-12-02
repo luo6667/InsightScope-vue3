@@ -3,12 +3,38 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/gin-gonic/gin"
 	"insightscope/go-backend/internal/data"
 )
+
+func TestReplayAdminRestrictionHasAccurateMessage(t *testing.T) {
+	for _, role := range []string{"admin", "member"} {
+		for _, action := range []string{"start", "stop", "speed"} {
+			t.Run(role+"_"+action, func(t *testing.T) {
+				server, mock := writeTestServer(t)
+				server.AuthEnabled = true
+				r := gin.New()
+				r.Use(func(c *gin.Context) { c.Set(currentUserKey, data.User{ID: 17, Role: role}) }, server.authorizeDatasetRoute)
+				r.POST("/api/datasets/:id/simulate/"+action, func(c *gin.Context) { c.Status(204) })
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/datasets/9/simulate/"+action, nil))
+				if role == "admin" && w.Code != 204 {
+					t.Fatalf("admin status=%d body=%s", w.Code, w.Body.String())
+				}
+				if role == "member" && (w.Code != 403 || !strings.Contains(w.Body.String(), "此操作仅管理员可执行") || strings.Contains(w.Body.String(), "管理账号")) {
+					t.Fatalf("member status=%d body=%s", w.Code, w.Body.String())
+				}
+				if err := mock.ExpectationsWereMet(); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
 
 func TestDatasetPermissionRouteMatrix(t *testing.T) {
 	gin.SetMode(gin.TestMode)

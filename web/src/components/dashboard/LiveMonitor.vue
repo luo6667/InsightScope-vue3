@@ -16,6 +16,7 @@ import { Badge, Button, Card, CardHeader, Select } from '@/components/ui'
 import { SENTIMENT } from './options'
 
 const props = defineProps<{
+  canControl: boolean
   simRunning: boolean
   speed: number
   onSpeedChange: (v: number) => void
@@ -42,13 +43,13 @@ const speedModel = computed<string | number | undefined>({
     </CardHeader>
     <div class="p-4">
       <div class="flex flex-wrap items-center gap-2">
-        <Select v-model="speedModel" class="h-8 w-28 text-xs">
+        <Select v-model="speedModel" :disabled="!canControl" aria-label="评论重放速度" class="h-8 w-28 text-xs">
           <option value="1">1x 慢速</option>
           <option value="5">5x 正常</option>
           <option value="10">10x 加速</option>
           <option value="20">20x 极速</option>
         </Select>
-        <Button :variant="simRunning ? 'danger' : 'primary'" size="sm" @click="onToggleSim?.()">
+        <Button :variant="simRunning ? 'danger' : 'primary'" :disabled="!canControl" size="sm" @click="onToggleSim?.()">
           <Pause v-if="simRunning" :size="13" />
           <Play v-else :size="13" />
           {{ simRunning ? '停止' : '播放' }}
@@ -56,9 +57,10 @@ const speedModel = computed<string | number | undefined>({
         <span class="flex items-center gap-1.5 text-[13px] text-ink-400">
           <span v-if="simRunning" class="h-1.5 w-1.5 animate-pulse rounded-full bg-red-400" />
           <span v-else class="h-1.5 w-1.5 rounded-full bg-ink-500" />
-          {{ simRunning ? '评论实时流入中' : '待机，点击播放开始' }}
+          {{ simRunning ? '评论实时流入中' : canControl ? '待机，点击播放开始' : '监控数据只读' }}
         </span>
       </div>
+      <p v-if="!canControl" role="status" class="mt-2 text-xs text-ink-400">仅管理员可控制评论重放；当前账号可查看监控数据。</p>
 
       <div class="mt-3 grid grid-cols-3 gap-2">
         <div class="rounded-lg border border-ink-800 bg-ink-950 px-3 py-2">
@@ -143,7 +145,7 @@ const speedModel = computed<string | number | undefined>({
           v-if="liveComments.length === 0 && !simRunning"
           class="flex h-full items-center justify-center text-[13px] text-ink-400"
         >
-          点击「播放」后，评论将按时间轴实时流入
+          {{ canControl ? '点击「播放」后，评论将按时间轴实时流入' : '当前暂无实时流入评论，可查看下方统计图表。' }}
         </div>
         <AnimatePresence :initial="false">
           <motion.div

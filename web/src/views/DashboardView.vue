@@ -32,6 +32,7 @@ import { useComments, useDatasets, useDatasetStats } from '@/composables/useData
 import { useDatasetSocket } from '@/composables/useDatasetSocket'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
 import { useTheme } from '@/composables/useTheme'
+import { getCurrentUser, SESSION_CHANGED_EVENT } from '@/lib/auth'
 import { customDictKey } from '@/lib/customDict'
 import { errMsg } from '@/lib/errors'
 import { getSocket } from '@/lib/socket'
@@ -101,6 +102,9 @@ const alerts = ref<Alert[]>([])
 const simRunning = ref(false)
 const speed = ref(5)
 const simError = ref<string | null>(null)
+const currentUser = ref(getCurrentUser())
+const canControlSimulation = computed(() => currentUser.value?.role === 'admin')
+const syncUser = () => { currentUser.value = getCurrentUser(); simError.value = null }
 const socket = getSocket()
 const socketConnected = ref(socket.connected)
 const onSocketConnect = () => { socketConnected.value = true }
@@ -112,12 +116,14 @@ const onSocketJoinError = (payload: { datasetId?: string; error?: string }) => {
   if (payload.datasetId === datasetId.value) simError.value = payload.error || '实时连接无法订阅当前评论集'
 }
 onMounted(() => {
+  window.addEventListener(SESSION_CHANGED_EVENT, syncUser)
   socket.on('connect', onSocketConnect)
   socket.on('disconnect', onSocketDisconnect)
   socket.on('join-error', onSocketJoinError)
   socketConnected.value = socket.connected
 })
 onUnmounted(() => {
+  window.removeEventListener(SESSION_CHANGED_EVENT, syncUser)
   socket.off('connect', onSocketConnect)
   socket.off('disconnect', onSocketDisconnect)
   socket.off('join-error', onSocketJoinError)
@@ -146,7 +152,7 @@ watch(
     selectedComment.value = null
     // 切走时停止该数据集的模拟器（重新播放从头开始）；无数据集时跳过空 id 请求
     onCleanup(() => {
-      if (!id) return
+      if (!id || !canControlSimulation.value) return
       void stopSimulate(id).catch(() => {})
     })
   },
@@ -180,6 +186,7 @@ useDatasetSocket(datasetId, {
 })
 
 const changeSpeed = async (v: number) => {
+  if (!canControlSimulation.value) return
   speed.value = v
   if (simRunning.value) {
     try {
@@ -191,6 +198,7 @@ const changeSpeed = async (v: number) => {
 }
 
 const toggleSim = async () => {
+  if (!canControlSimulation.value) return
   simError.value = null
   try {
     if (simRunning.value) {
@@ -278,6 +286,7 @@ const handleSaved = () => {
     <template v-if="datasetId && current">
       <OverviewStats :stats="stats" :current="current" />
       <LiveMonitor
+        :can-control="canControlSimulation"
         :sim-running="simRunning"
         :speed="speed"
         :on-speed-change="handleSpeedChange"

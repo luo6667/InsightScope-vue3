@@ -8,10 +8,13 @@ import { Button, Card } from '@/components/ui'
 import { useDatasets } from '@/composables/useData'
 import { useWorkflow } from '@/composables/useWorkflow'
 import { errMsg } from '@/lib/errors'
+import { analysisRunSchema, firstError } from '@/lib/validation'
 import { useSettingsStore } from '@/stores/settings'
 
-const props = defineProps<{ datasetId: string }>()
+const props = defineProps<{ datasetId: string; hideConfigNotice?: boolean }>()
 const settings = useSettingsStore()
+const modelValidation = computed(() => analysisRunSchema.safeParse(settings.$state))
+const modelConfigError = computed(() => modelValidation.value.success ? '' : firstError(modelValidation.value.error))
 const client = useQueryClient()
 const { data: datasets } = useDatasets()
 const { data: job, active, refetch, error: queryError, isPending } = useWorkflow(() => props.datasetId)
@@ -37,6 +40,7 @@ const pct = computed(() => {
   return Math.min(100, Math.round((row.analysisDone + row.processed + (row.stage === 'done' ? 1 : 0)) / (row.total * 2 + 1) * 100))
 })
 watch(() => props.datasetId, () => { error.value = ''; showItems.value = false; page.value = 1 })
+watch(modelValidation, () => { error.value = '' })
 watch(() => job.value?.id, () => { page.value = 1 })
 watch(() => job.value?.status, (status, previous) => {
   if (previous && status !== previous) {
@@ -46,13 +50,15 @@ watch(() => job.value?.status, (status, previous) => {
 })
 async function action(name: string) {
   if (busy.value || !props.datasetId) return
+  const config = modelValidation.value
+  if ((name === 'start' || name === 'retry') && !config.success) { error.value = firstError(config.error); return }
   if (name === 'start' && !window.confirm('将分析本次未归类评论，自动写入问题与好评并保存报告。运行期间相关修改将锁定，确认启动吗？')) return
   if (name === 'stop' && !window.confirm('停止后保留已完成结果，不再生成本次最终报告，确定停止吗？')) return
   const id = props.datasetId
   busy.value = true
   error.value = ''
   try {
-    const body = name === 'start' || name === 'retry' ? settings.$state : {}
+    const body = (name === 'start' || name === 'retry') && config.success ? config.data : {}
     await post(name === 'start' ? `/datasets/${id}/workflows` : `/datasets/${id}/workflows/${job.value?.id}/${name}`, body)
     if (id === props.datasetId) await refetch()
   } catch (cause) { if (id === props.datasetId) error.value = errMsg(cause) } finally { busy.value = false }
@@ -63,8 +69,9 @@ async function action(name: string) {
   <Card v-if="datasetId" id="workflow-task" class="my-4 p-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div><h2 class="text-sm font-medium text-ink-100">一键 AI 自动分析</h2><p class="mt-1 text-xs text-ink-400">分析未归类评论 → 自动归类问题与好评 → 生成报告。当前任务范围固定，之后新增评论留到下次。</p></div>
-      <Button v-if="canRun" size="sm" variant="primary" :disabled="busy || active || isPending || !!queryError" @click="action('start')">一键自动分析</Button>
+      <Button v-if="canRun" size="sm" variant="primary" :disabled="busy || active || isPending || !!queryError || !!modelConfigError" @click="action('start')">一键自动分析</Button>
     </div>
+    <p v-if="canRun && !hideConfigNotice && modelConfigError" role="status" class="mt-3 text-sm text-amber-600 dark:text-amber-400">{{ modelConfigError }}。模型设置按账号保存在当前浏览器，历史任务和报告仍可查看。<RouterLink to="/settings" class="ml-1 underline">前往模型设置</RouterLink></p>
     <p v-if="error" role="alert" class="mt-3 text-sm text-red-400">{{ error }}</p>
     <p v-if="queryError" role="alert" class="mt-3 text-sm text-red-400">任务状态暂时无法获取，正在重试；请检查服务和数据库迁移。</p>
     <template v-if="job">
@@ -77,7 +84,7 @@ async function action(name: string) {
         <Button v-if="canRun && ['pending', 'running'].includes(job.status)" size="sm" :disabled="busy" @click="action('pause')">暂停整个流程</Button>
         <Button v-if="canRun && job.status === 'paused'" size="sm" :disabled="busy" @click="action('resume')">继续自动流程</Button>
         <Button v-if="canRun && active" size="sm" variant="danger" :disabled="busy" @click="action('stop')">停止自动流程</Button>
-        <Button v-if="canRun && ['failed', 'stopped', 'partial'].includes(job.status)" size="sm" :disabled="busy" @click="action('retry')">重试失败或未完成部分</Button>
+        <Button v-if="canRun && ['failed', 'stopped', 'partial'].includes(job.status)" size="sm" :disabled="busy || !!modelConfigError" @click="action('retry')">重试失败或未完成部分</Button>
         <RouterLink v-if="job.reportId" :to="{ path: '/reports', query: { dataset: datasetId, report: String(job.reportId) } }" class="text-sm text-accent-500 underline">查看自动报告</RouterLink>
         <Button size="sm" variant="ghost" @click="showItems = !showItems">{{ showItems ? '收起结果' : '查看逐条结果' }}</Button>
       </div>

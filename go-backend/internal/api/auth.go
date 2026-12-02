@@ -50,7 +50,7 @@ func currentUser(c *gin.Context) (data.User, bool) {
 func (s Server) requireAdmin(c *gin.Context) {
 	user, ok := currentUser(c)
 	if !ok || user.Role != "admin" {
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "仅管理员可以管理账号"})
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "此操作仅管理员可执行"})
 	}
 }
 
