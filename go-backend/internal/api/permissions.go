@@ -83,7 +83,7 @@ func (s Server) authorizeDatasetRoute(c *gin.Context) {
 			permission = permAnalysis
 		case strings.Contains(path, "/problem-reports") && method != http.MethodGet, strings.Contains(path, "/reports") && method != http.MethodGet:
 			permission = permReports
-		case strings.Contains(path, "/problems") && method != http.MethodGet, strings.Contains(path, "/classification-labels") && method != http.MethodGet:
+		case strings.Contains(path, "/problems") && method != http.MethodGet, strings.Contains(path, "/classification-labels") && method != http.MethodGet, strings.Contains(path, "/classification-runs") && method != http.MethodGet:
 			permission = permProblems
 		case strings.Contains(path, "/comments") && method != http.MethodGet:
 			permission = permEdit

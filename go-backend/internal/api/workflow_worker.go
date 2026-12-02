@@ -358,6 +358,9 @@ func (s Server) classifyWorkflowBatch(ctx context.Context, db *gorm.DB, job data
 			if current.Status != "pending" {
 				return nil
 			}
+			if err := recordWorkflowEvaluation(tx, job, item, result, modelErr == nil && ok, cards); err != nil {
+				return err
+			}
 			updates := map[string]any{"kind": result.Kind, "reason": result.Reason, "errorMessage": ""}
 			if modelErr != nil || !ok {
 				updates["status"] = "failed"
@@ -375,6 +378,11 @@ func (s Server) classifyWorkflowBatch(ctx context.Context, db *gorm.DB, job data
 				if err == nil {
 					updates["status"] = "done"
 					updates["problemId"] = cardID
+					if job.EvaluationRunID != nil && result.NewTitle != "" {
+						if e := tx.Model(&data.EvaluationPrediction{}).Where("runId = ? AND commentId = ? AND newTitle = ? AND resolvedProblemId IS NULL", *job.EvaluationRunID, item.CommentID, result.NewTitle).Update("resolvedProblemId", cardID).Error; e != nil {
+							return e
+						}
+					}
 				} else if errors.Is(err, errProblemTypeLimit) {
 					updates["status"] = "unassigned"
 					updates["errorMessage"] = "类型已满且无法匹配已有类型"

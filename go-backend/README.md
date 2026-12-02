@@ -1,5 +1,11 @@
 # Go 后端运行说明
 
+AI 分类评估升级需先显式执行 `go run ./cmd/migrate`，应用 032–035，再重启 API 和 Worker。035 **清除旧人工质检答案、审核人和审核时间**；部署前备份 `classification_labels`，旧样本快照、评论、类型和实际关联均保留。新页面只评估升级后的原始 AI 轮次。
+
+评估接口位于 `/api/datasets/:id/classification-runs`：GET 返回轮次，POST 初始化或重试辅助轮次；`/:runId` GET 返回指标和每页 10 条样本；`/:runId/sample` POST 抽取最多 150 条有效预测；`/:runId/predictions/:predictionId` PATCH 保存独立人工答案；`/:runId/close` POST 结束辅助轮次。读取要求查看权限，写入要求处理问题权限。`problem-ai` 的可选 `evaluation` 指定轮次及评论 ID，服务端用快照构造提示并直接记录模型原响应。建议确认的可选 `evaluationRunId` 只关联未编辑的新类型，不改原答案。
+
+同配置重试保留有效预测；换模型、端点或温度新建轮次。`accuracy: null` 表示暂无人工核对；失败请求单独计数。合并仅在人工核对时参与比较，之后不重算已确认分数。旧 `classification-labels` / `classification-quality` 接口暂保留兼容，不参与新轮次准确率，前端不再调用。
+
 Go + Gin + GORM 后端使用原有 MySQL 表，Redis 负责 Asynq 队列、统计缓存、实时广播、模拟状态和限流。API、Worker、Scheduler 是三个独立进程；Vue 仍用 Node.js 运行 Vite。个人登录会话替代原先的全局访问口令。迁移和验证详情见 [验证记录](VERIFICATION.md)。
 
 成员权限按评论集配置。管理员在「成员管理」为处理人员勾选查看、编辑评论、处理问题、追加导入、运行分析、管理告警和生成报告。操作权限必须附带查看权限；新建和现有处理人员初始均无授权。手动启动 API 前先执行 `go run ./cmd/migrate`，新增的 `dataset_permissions` 表及导入预检绑定字段由增量迁移创建，旧评论和账号数据不会重建。

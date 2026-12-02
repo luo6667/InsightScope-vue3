@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"insightscope/go-backend/internal/ai"
+	"insightscope/go-backend/internal/analysis"
 	"insightscope/go-backend/internal/data"
 )
 
@@ -19,12 +20,13 @@ type chatMessage struct {
 	Content string `json:"content"`
 }
 type chatInput struct {
-	DatasetID   string        `json:"datasetId"`
-	BaseURL     string        `json:"baseUrl"`
-	APIKey      string        `json:"apiKey"`
-	Model       string        `json:"model"`
-	Messages    []chatMessage `json:"messages"`
-	Temperature *float64      `json:"temperature"`
+	Evaluation  *evaluationRequest `json:"evaluation"`
+	DatasetID   string             `json:"datasetId"`
+	BaseURL     string             `json:"baseUrl"`
+	APIKey      string             `json:"apiKey"`
+	Model       string             `json:"model"`
+	Messages    []chatMessage      `json:"messages"`
+	Temperature *float64           `json:"temperature"`
 }
 
 func (s Server) streamAI(c *gin.Context) {
@@ -98,6 +100,28 @@ func (s Server) streamAIWithPermission(c *gin.Context, permission string) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
+	var capture *evaluationCapture
+	if input.Evaluation != nil {
+		if permission != permProblems {
+			evaluationError(c, errEvaluationInput)
+			return
+		}
+		capture, err = s.prepareEvaluationStream(c, &input, analysis.AIConfig{BaseURL: base, Model: input.Model, Temperature: temperature})
+		if err != nil {
+			evaluationError(c, err)
+			return
+		}
+	}
+	var captured bytes.Buffer
+	complete := false
+	if capture != nil {
+		defer func() {
+			if err := s.finishEvaluationStream(c.Request.Context(), capture, captured.Bytes(), complete); err != nil && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
+				_, _ = c.Writer.Write([]byte("\ndata: {\"evaluationError\":\"评估原始判断保存失败，请重试\"}\n\n"))
+				c.Writer.Flush()
+			}
+		}()
+	}
 	upstreamBody, _ := json.Marshal(gin.H{"model": input.Model, "messages": input.Messages, "stream": true, "temperature": temperature, "max_tokens": 2000})
 	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, base+"/chat/completions", bytes.NewReader(upstreamBody))
 	if err != nil {
@@ -134,12 +158,19 @@ func (s Server) streamAIWithPermission(c *gin.Context, permission string) {
 	for {
 		n, err := res.Body.Read(buf)
 		if n > 0 {
+			if capture != nil && captured.Len()+n <= 2<<20 {
+				_, _ = captured.Write(buf[:n])
+			} else if capture != nil {
+				complete = false
+				return
+			}
 			if _, writeErr := c.Writer.Write(buf[:n]); writeErr != nil {
 				return
 			}
 			c.Writer.Flush()
 		}
 		if err != nil {
+			complete = err == io.EOF
 			return
 		}
 	}

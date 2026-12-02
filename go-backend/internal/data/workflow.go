@@ -3,19 +3,20 @@ package data
 import "time"
 
 type WorkflowJob struct {
-	ID           uint64    `gorm:"column:id;primaryKey"`
-	DatasetID    string    `gorm:"column:datasetId"`
-	ActorID      *uint64   `gorm:"column:actorId"`
-	Status       string    `gorm:"column:status"`
-	Stage        string    `gorm:"column:stage"`
-	Total        int       `gorm:"column:total"`
-	Attempt      uint32    `gorm:"column:attempt"`
-	ErrorMessage string    `gorm:"column:errorMessage"`
-	ReportID     *uint64   `gorm:"column:reportId"`
-	Nonce        []byte    `gorm:"column:nonce"`
-	Ciphertext   []byte    `gorm:"column:ciphertext"`
-	CreatedAt    time.Time `gorm:"column:createdAt"`
-	UpdatedAt    time.Time `gorm:"column:updatedAt"`
+	EvaluationRunID *uint64   `gorm:"column:evaluationRunId"`
+	ID              uint64    `gorm:"column:id;primaryKey"`
+	DatasetID       string    `gorm:"column:datasetId"`
+	ActorID         *uint64   `gorm:"column:actorId"`
+	Status          string    `gorm:"column:status"`
+	Stage           string    `gorm:"column:stage"`
+	Total           int       `gorm:"column:total"`
+	Attempt         uint32    `gorm:"column:attempt"`
+	ErrorMessage    string    `gorm:"column:errorMessage"`
+	ReportID        *uint64   `gorm:"column:reportId"`
+	Nonce           []byte    `gorm:"column:nonce"`
+	Ciphertext      []byte    `gorm:"column:ciphertext"`
+	CreatedAt       time.Time `gorm:"column:createdAt"`
+	UpdatedAt       time.Time `gorm:"column:updatedAt"`
 }
 
 func (WorkflowJob) TableName() string { return "workflow_jobs" }

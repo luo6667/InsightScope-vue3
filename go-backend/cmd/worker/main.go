@@ -43,7 +43,7 @@ func main() {
 	if err := migrations.CheckApplied(context.Background(), sqlDB); err != nil {
 		log.Fatal(err)
 	}
-	if !db.Migrator().HasTable("analysis_job_secrets") || !db.Migrator().HasTable("dataset_versions") || !db.Migrator().HasTable("import_jobs") {
+	if !db.Migrator().HasTable("analysis_job_secrets") || !db.Migrator().HasTable("dataset_versions") || !db.Migrator().HasTable("import_jobs") || !db.Migrator().HasColumn("workflow_jobs", "evaluationRunId") || !db.Migrator().HasColumn("evaluation_predictions", "correct") {
 		log.Fatal("run go run ./cmd/migrate before starting the worker")
 	}
 	credentials, err := analysis.LoadCredentials(os.Getenv, filepath.Join(".local", "analysis.key"))

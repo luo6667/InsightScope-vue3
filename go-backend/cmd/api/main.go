@@ -61,7 +61,9 @@ func main() {
 		!db.Migrator().HasTable("users") || !db.Migrator().HasTable("user_sessions") || !db.Migrator().HasColumn("problem_cards", "effectiveAt") ||
 		!db.Migrator().HasTable("classification_labels") || !db.Migrator().HasTable("import_previews") || !db.Migrator().HasTable("import_jobs") ||
 		!db.Migrator().HasTable("dataset_permissions") || !db.Migrator().HasColumn("import_previews", "datasetId") || !db.Migrator().HasColumn("import_previews", "createdBy") ||
-		!db.Migrator().HasColumn("problem_cards", "mergedInto") || !db.Migrator().HasColumn("problem_cards", "kind") || !db.Migrator().HasColumn("problem_comment_links", "source") || !db.Migrator().HasColumn("problem_comment_links", "evidence") {
+		!db.Migrator().HasColumn("problem_cards", "mergedInto") || !db.Migrator().HasColumn("problem_cards", "kind") || !db.Migrator().HasColumn("problem_comment_links", "source") || !db.Migrator().HasColumn("problem_comment_links", "evidence") ||
+		!db.Migrator().HasTable("evaluation_runs") || !db.Migrator().HasColumn("evaluation_predictions", "resolvedProblemId") ||
+		!db.Migrator().HasColumn("evaluation_predictions", "correct") || !db.Migrator().HasColumn("workflow_jobs", "evaluationRunId") {
 		log.Fatal("run go run ./cmd/migrate before starting the API")
 	}
 	redisClient := redis.NewClient(&redis.Options{Addr: env("REDIS_ADDR", "127.0.0.1:6379"), Password: os.Getenv("REDIS_PASSWORD")})

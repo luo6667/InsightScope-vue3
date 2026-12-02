@@ -30,6 +30,13 @@ func (s Server) deleteDataset(c *gin.Context) {
 			return err
 		}
 		datasetID := strconv.FormatUint(dataset.ID, 10)
+		evaluationIDs := tx.Model(&data.EvaluationRun{}).Select("id").Where("datasetId = ?", datasetID)
+		if err := tx.Where("runId IN (?)", evaluationIDs).Delete(&data.EvaluationPrediction{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("datasetId = ?", datasetID).Delete(&data.EvaluationRun{}).Error; err != nil {
+			return err
+		}
 		if s.WorkflowQueue != nil {
 			jobs := tx.Model(&data.WorkflowJob{}).Select("id").Where("datasetId = ?", datasetID)
 			if err := tx.Where("jobId IN (?)", jobs).Delete(&data.WorkflowItem{}).Error; err != nil {

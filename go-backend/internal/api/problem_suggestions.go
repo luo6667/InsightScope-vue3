@@ -29,7 +29,8 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Items []suggestionConfirmation `json:"items"`
+		Items           []suggestionConfirmation `json:"items"`
+		EvaluationRunID string                   `json:"evaluationRunId"`
 	}
 	if c.ShouldBindJSON(&body) != nil || len(body.Items) == 0 || len(body.Items) > 20 {
 		c.JSON(400, gin.H{"error": "请选择 1 至 20 条建议"})
@@ -48,7 +49,22 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 		}
 		var committedCardID uint64
 		err := s.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-			return linkSuggestion(tx, datasetID, commentID, problemID, title, item, createdTitles, problemActor(c), "ai", &committedCardID)
+			if err := linkSuggestion(tx, datasetID, commentID, problemID, title, item, createdTitles, problemActor(c), "ai", &committedCardID); err != nil {
+				return err
+			}
+			if body.EvaluationRunID == "" || title == "" || item.Kind == "praise" {
+				return nil
+			}
+			var run data.EvaluationRun
+			if err := tx.Where("id = ? AND datasetId = ? AND source = ?", body.EvaluationRunID, datasetID, "assist").First(&run).Error; err != nil {
+				return err
+			}
+			if !sameOptionalID(run.ActorID, problemActor(c)) {
+				return errEvaluationState
+			}
+			// Only associate the unchanged AI-proposed new type with its created
+			// card. A user's edited target must never become the AI prediction.
+			return tx.Model(&data.EvaluationPrediction{}).Where("runId = ? AND commentId = ? AND status = ? AND kind = ? AND newTitle = ? AND problemId IS NULL AND resolvedProblemId IS NULL", run.ID, commentID, "valid", "problem", title).Update("resolvedProblemId", committedCardID).Error
 		})
 		if err != nil {
 			message := "归类失败，请刷新后重试"

@@ -208,11 +208,20 @@ func (s Server) createWorkflow(c *gin.Context) {
 		if count == 0 {
 			return errors.New("没有未归类评论，无需启动自动任务")
 		}
+		var evaluationItems []data.WorkflowItem
+		if err := tx.Where("jobId = ?", job.ID).Find(&evaluationItems).Error; err != nil {
+			return err
+		}
+		evaluation, err := createEvaluationRun(tx, datasetID, "automation", job.ActorID, &job.ID, cfg, evaluationItems)
+		if err != nil {
+			return err
+		}
+		job.EvaluationRunID = &evaluation.ID
 		nonce, ciphertext, err := s.Credentials.Encrypt(job.ID, cfg)
 		if err != nil {
 			return err
 		}
-		return tx.Model(&job).Updates(map[string]any{"total": count, "nonce": nonce, "ciphertext": ciphertext}).Error
+		return tx.Model(&job).Updates(map[string]any{"total": count, "nonce": nonce, "ciphertext": ciphertext, "evaluationRunId": evaluation.ID}).Error
 	})
 	if err != nil {
 		c.JSON(409, gin.H{"error": safeWorkflowCreateError(err)})
@@ -310,7 +319,30 @@ func (s Server) controlWorkflow(c *gin.Context) {
 			if err != nil {
 				return err
 			}
+			var evaluation data.EvaluationRun
+			if job.EvaluationRunID != nil {
+				if err := tx.First(&evaluation, *job.EvaluationRunID).Error; err != nil {
+					return err
+				}
+			}
+			if evaluation.ID == 0 || evaluation.ConfigHash != evaluationHash(cfg) {
+				if evaluation.ID != 0 {
+					if err := tx.Model(&evaluation).Update("status", job.Status).Error; err != nil {
+						return err
+					}
+				}
+				var items []data.WorkflowItem
+				if err := tx.Where("jobId = ? AND status = ?", job.ID, "pending").Find(&items).Error; err != nil {
+					return err
+				}
+				var err error
+				evaluation, err = createEvaluationRun(tx, job.DatasetID, "automation", problemActor(c), &job.ID, cfg, items)
+				if err != nil {
+					return err
+				}
+			}
 			updates = map[string]any{"status": "pending", "stage": "analysis", "errorMessage": "", "nonce": nonce, "ciphertext": ciphertext, "reportId": nil, "attempt": job.Attempt + 1, "actorId": problemActor(c)}
+			updates["evaluationRunId"] = evaluation.ID
 		default:
 			return errors.New("不支持此任务操作")
 		}

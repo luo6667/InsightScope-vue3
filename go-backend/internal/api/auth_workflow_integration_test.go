@@ -209,6 +209,21 @@ func TestAccountAndProblemWorkflowMySQL(t *testing.T) {
 	if result := call(http.MethodPut, "/api/users/"+fmt.Sprint(memberID)+"/dataset-permissions", viewGrant, adminCookie, adminCSRF); result.Code != 204 {
 		t.Fatalf("view grant: %d %s", result.Code, result.Body.String())
 	}
+	evalPath := "/api/datasets/" + datasetID + "/classification-runs"
+	if result := call(http.MethodGet, evalPath, "", memberCookie, ""); result.Code != 200 {
+		t.Fatalf("view-only evaluation: %d %s", result.Code, result.Body.String())
+	}
+	for _, endpoint := range []string{evalPath, evalPath + "/1/sample", evalPath + "/1/close"} {
+		if result := call(http.MethodPost, endpoint, "{}", memberCookie, memberCSRF); result.Code != 403 {
+			t.Fatalf("view-only evaluation mutation: %d %s", result.Code, result.Body.String())
+		}
+	}
+	if result := call(http.MethodPatch, evalPath+"/1/predictions/1", `{"acceptPrediction":true}`, memberCookie, memberCSRF); result.Code != 403 {
+		t.Fatalf("view-only evaluation review: %d", result.Code)
+	}
+	if result := call(http.MethodGet, "/api/datasets/"+fmt.Sprint(other.ID)+"/classification-runs", "", memberCookie, ""); result.Code != 403 {
+		t.Fatalf("private evaluations: %d", result.Code)
+	}
 	comparisonPath := path + "/comparison?fromA=2026-01-01&toA=2026-12-31&fromB=2025-01-01&toB=2025-12-31"
 	if result := call(http.MethodGet, comparisonPath, "", memberCookie, ""); result.Code != 200 {
 		t.Fatalf("view-only comparison: %d %s", result.Code, result.Body.String())
