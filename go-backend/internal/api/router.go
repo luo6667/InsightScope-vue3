@@ -30,6 +30,7 @@ type Server struct {
 	CORSOrigins     []string
 	Credentials     analysis.Credentials
 	Queue           tasks.Enqueuer
+	WorkflowQueue   tasks.WorkflowEnqueuer
 	FeedQueue       tasks.FeedEnqueuer
 	ImportQueue     tasks.ImportEnqueuer
 	Events          analysis.EventPublisher
@@ -92,6 +93,11 @@ func (s Server) Router() *gin.Engine {
 		admins.PUT("/:userId/dataset-permissions", s.memberGrants)
 	}
 	api.Use(s.authorizeDatasetRoute)
+	api.Use(s.guardWorkflowMutations)
+	api.GET("/datasets/:id/workflows/current", s.currentWorkflow)
+	api.POST("/datasets/:id/workflows", s.createWorkflow)
+	api.POST("/datasets/:id/workflows/:workflowId/:action", s.controlWorkflow)
+	api.GET("/datasets/:id/workflows/:workflowId/items", s.workflowItems)
 	api.GET("/datasets", s.listDatasets)
 	api.GET("/scenarios", listScenarios)
 	api.POST("/datasets", s.createDataset)

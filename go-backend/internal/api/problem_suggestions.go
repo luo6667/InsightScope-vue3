@@ -48,57 +48,7 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 		}
 		var committedCardID uint64
 		err := s.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-			var comment data.Comment
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ?", commentID, datasetID).First(&comment).Error; err != nil {
-				return err
-			}
-			var existing data.ProblemCommentLink
-			err := tx.Where("commentId = ?", commentID).First(&existing).Error
-			if err == nil {
-				return errors.New("评论已归类，请刷新后核对")
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-			var card data.ProblemCard
-			if item.Kind == "praise" {
-				var err error
-				card, err = praiseCard(tx, datasetID)
-				if err != nil {
-					return err
-				}
-			} else if item.ProblemID != "" {
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", problemID, datasetID).First(&card).Error; err != nil {
-					return err
-				}
-			} else if existingID := createdTitles[title]; existingID != 0 {
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", existingID, datasetID).First(&card).Error; err != nil {
-					return err
-				}
-			} else {
-				var dataset data.Dataset
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", datasetID).First(&dataset).Error; err != nil {
-					return err
-				}
-				err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL AND kind = ? AND title = ?", datasetID, "problem", title).First(&card).Error
-				if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-					return err
-				}
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					if err := lockProblemTypeCapacity(tx, datasetID); err != nil {
-						return err
-					}
-					card = data.ProblemCard{DatasetID: datasetID, Kind: "problem", Title: title, Status: "pending", Priority: "medium"}
-					if err := tx.Create(&card).Error; err != nil {
-						return err
-					}
-				}
-			}
-			if err := tx.Create(&data.ProblemCommentLink{CommentID: commentID, ProblemID: card.ID, AssignedAt: time.Now().UTC(), Source: "ai", Evidence: item.Reason}).Error; err != nil {
-				return err
-			}
-			committedCardID = card.ID
-			return tx.Create(&data.ProblemEvent{ProblemID: card.ID, Kind: "assign", Detail: fmt.Sprintf("确认 AI 建议，关联评论 #%d", commentID), ActorID: problemActor(c)}).Error
+			return linkSuggestion(tx, datasetID, commentID, problemID, title, item, createdTitles, problemActor(c), "ai", &committedCardID)
 		})
 		if err != nil {
 			message := "归类失败，请刷新后重试"
@@ -194,4 +144,62 @@ func (s Server) batchProblemComments(c *gin.Context) {
 		results = append(results, gin.H{"commentId": raw, "ok": true})
 	}
 	c.JSON(200, gin.H{"results": results})
+}
+
+func linkSuggestion(tx *gorm.DB, datasetID string, commentID, problemID uint64, title string, item suggestionConfirmation, createdTitles map[string]uint64, actorID *uint64, source string, committedCardID *uint64) error {
+	var comment data.Comment
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ?", commentID, datasetID).First(&comment).Error; err != nil {
+		return err
+	}
+	var existing data.ProblemCommentLink
+	err := tx.Where("commentId = ?", commentID).First(&existing).Error
+	if err == nil {
+		return errors.New("评论已归类，请刷新后核对")
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	var card data.ProblemCard
+	if item.Kind == "praise" {
+		var err error
+		card, err = praiseCard(tx, datasetID)
+		if err != nil {
+			return err
+		}
+	} else if item.ProblemID != "" {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", problemID, datasetID).First(&card).Error; err != nil {
+			return err
+		}
+	} else if existingID := createdTitles[title]; existingID != 0 {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND datasetId = ? AND mergedInto IS NULL", existingID, datasetID).First(&card).Error; err != nil {
+			return err
+		}
+	} else {
+		var dataset data.Dataset
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", datasetID).First(&dataset).Error; err != nil {
+			return err
+		}
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL AND kind = ? AND title = ?", datasetID, "problem", title).First(&card).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			if err := lockProblemTypeCapacity(tx, datasetID); err != nil {
+				return err
+			}
+			card = data.ProblemCard{DatasetID: datasetID, Kind: "problem", Title: title, Status: "pending", Priority: "medium"}
+			if err := tx.Create(&card).Error; err != nil {
+				return err
+			}
+		}
+	}
+	if err := tx.Create(&data.ProblemCommentLink{CommentID: commentID, ProblemID: card.ID, AssignedAt: time.Now().UTC(), Source: source, Evidence: item.Reason}).Error; err != nil {
+		return err
+	}
+	*committedCardID = card.ID
+	detail := "确认 AI 建议"
+	if source == "automation" {
+		detail = "AI 自动流程归类"
+	}
+	return tx.Create(&data.ProblemEvent{ProblemID: card.ID, Kind: "assign", Detail: fmt.Sprintf("%s，关联评论 #%d", detail, commentID), ActorID: actorID}).Error
 }

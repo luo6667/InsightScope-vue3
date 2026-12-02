@@ -30,6 +30,15 @@ func (s Server) deleteDataset(c *gin.Context) {
 			return err
 		}
 		datasetID := strconv.FormatUint(dataset.ID, 10)
+		if s.WorkflowQueue != nil {
+			jobs := tx.Model(&data.WorkflowJob{}).Select("id").Where("datasetId = ?", datasetID)
+			if err := tx.Where("jobId IN (?)", jobs).Delete(&data.WorkflowItem{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("datasetId = ?", datasetID).Delete(&data.WorkflowJob{}).Error; err != nil {
+				return err
+			}
+		}
 		if s.AuthEnabled {
 			var pendingPaths []string
 			if err := tx.Model(&data.ImportPreview{}).Where("datasetId = ?", datasetID).Pluck("filePath", &pendingPaths).Error; err != nil {

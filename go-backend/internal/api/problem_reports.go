@@ -154,6 +154,12 @@ func (s Server) createProblemReport(c *gin.Context) {
 	metricsJSON, _ := json.Marshal(metrics)
 	refsJSON, _ := json.Marshal(refs)
 	row := data.ProblemReport{DatasetID: datasetID, Content: strings.Join(lines, "\n"), Metrics: string(metricsJSON), ReferencesJSON: string(refsJSON)}
+	notice, err := s.workflowReportNotice(s.DB.WithContext(c.Request.Context()), datasetID)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "查询自动任务状态失败，请重试生成报告"})
+		return
+	}
+	row.Content = notice + row.Content
 	if err := s.DB.WithContext(c).Create(&row).Error; err != nil {
 		c.JSON(500, gin.H{"error": "服务器内部错误"})
 		return

@@ -58,6 +58,22 @@ func (s Server) streamAIWithPermission(c *gin.Context, permission string) {
 		}
 	}
 	input.APIKey = strings.Join(strings.Fields(input.APIKey), "")
+	if s.WorkflowQueue != nil && permission == permProblems {
+		datasetNumber, parseErr := strconv.ParseUint(input.DatasetID, 10, 64)
+		if parseErr != nil || datasetNumber == 0 {
+			c.JSON(400, gin.H{"error": "评论集 ID 不合法"})
+			return
+		}
+		job, err := activeWorkflow(s.DB.WithContext(c), strconv.FormatUint(datasetNumber, 10))
+		if err != nil {
+			c.JSON(500, gin.H{"error": "自动任务状态检查失败"})
+			return
+		}
+		if job.ID != 0 {
+			c.JSON(409, gin.H{"error": errWorkflowConflict.Error(), "taskUrl": "/analysis?dataset=" + input.DatasetID})
+			return
+		}
+	}
 	input.Model = strings.TrimSpace(input.Model)
 	if input.APIKey == "" || input.Model == "" {
 		c.JSON(400, gin.H{"error": "参数校验失败"})
