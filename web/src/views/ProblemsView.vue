@@ -24,6 +24,7 @@ import type {
   ProblemStatus,
 } from '@/api/types'
 import DatasetPicker from '@/components/DatasetPicker.vue'
+import ProblemTriageDraft from '@/components/ProblemTriageDraft.vue'
 import {
   Badge,
   Button,
@@ -1012,6 +1013,14 @@ function selectCard(id: string) {
               <div v-if="detail.problem.note" class="mt-3 text-xs text-ink-400">
                 最近备注：{{ detail.problem.note }}
               </div>
+              <ProblemTriageDraft
+                v-if="canHandle && detail.problem.id === selectedId && detail.problem.datasetId === datasetId && detail.problem.commentCount > 0"
+                :key="datasetId + ':' + selectedId"
+                v-model="editNote"
+                :dataset-id="datasetId"
+                :problem-id="selectedId"
+                :disabled="interactionBusy"
+              />
               <Textarea
                 v-model="editNote"
                 class="mt-3"

@@ -109,8 +109,8 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 860 })
     await page.getByRole('button', { name: /发货问题/ }).click()
     const original = page.getByRole('link', { name: '查看原评论', exact: true })
-    const remove = page.getByRole('button', { name: '移出', exact: true })
     const praise = page.getByRole('button', { name: '移入好评', exact: true })
+    const remove = page.getByRole('button', { name: '移出', exact: true })
     for (const control of [original, remove, praise]) {
       await expect(control).toBeVisible()
       expect(await control.evaluate(element => getComputedStyle(element).borderTopWidth)).toBe('1px')
