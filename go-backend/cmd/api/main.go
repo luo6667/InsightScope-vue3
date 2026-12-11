@@ -61,7 +61,10 @@ func main() {
 		!db.Migrator().HasTable("users") || !db.Migrator().HasTable("user_sessions") || !db.Migrator().HasColumn("problem_cards", "effectiveAt") ||
 		!db.Migrator().HasTable("classification_labels") || !db.Migrator().HasTable("import_previews") || !db.Migrator().HasTable("import_jobs") ||
 		!db.Migrator().HasTable("dataset_permissions") || !db.Migrator().HasColumn("import_previews", "datasetId") || !db.Migrator().HasColumn("import_previews", "createdBy") ||
-		!db.Migrator().HasColumn("problem_cards", "mergedInto") || !db.Migrator().HasColumn("problem_cards", "kind") || !db.Migrator().HasColumn("problem_comment_links", "source") || !db.Migrator().HasColumn("problem_comment_links", "evidence") {
+		!db.Migrator().HasColumn("problem_cards", "mergedInto") || !db.Migrator().HasColumn("problem_cards", "kind") || !db.Migrator().HasColumn("problem_comment_links", "source") || !db.Migrator().HasColumn("problem_comment_links", "evidence") ||
+		!db.Migrator().HasTable("evaluation_runs") || !db.Migrator().HasColumn("evaluation_predictions", "resolvedProblemId") ||
+		!db.Migrator().HasColumn("evaluation_predictions", "correct") || !db.Migrator().HasColumn("workflow_jobs", "evaluationRunId") ||
+		!db.Migrator().HasColumn("replay_sessions", "leaseUntil") || !db.Migrator().HasTable("replay_items") {
 		log.Fatal("run go run ./cmd/migrate before starting the API")
 	}
 	redisClient := redis.NewClient(&redis.Options{Addr: env("REDIS_ADDR", "127.0.0.1:6379"), Password: os.Getenv("REDIS_PASSWORD")})
@@ -93,8 +96,11 @@ func main() {
 	go (realtime.Bus{Redis: redisClient, Socket: socket}).Run(busContext)
 	publisher := realtime.Publisher{Redis: redisClient}
 	server := api.Server{DB: db, AuthEnabled: true, RealtimeHandler: socket.ServeHandler(nil), DisconnectUser: func(id uint64) { socket.In(sio.Room("user:" + strconv.FormatUint(id, 10))).DisconnectSockets(true) }, CORSOrigins: origins,
-		Credentials: credentials, Queue: tasks.Client{Queue: queue}, FeedQueue: tasks.Client{Queue: queue}, ImportQueue: tasks.Client{Queue: queue}, Events: publisher, FeedRedis: redisClient, StatsRedis: redisClient, Alerts: &alerts.Engine{DB: db, Events: publisher}, RateLimitPerMin: rateLimit, RedisPing: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }}
-	server.Simulator = &api.Simulator{DB: db, Events: publisher, Alerts: server.Alerts, Redis: redisClient}
+		Credentials: credentials, Queue: tasks.Client{Queue: queue}, WorkflowQueue: tasks.Client{Queue: queue, WorkflowInspector: asynq.NewInspectorFromRedisClient(redisClient)}, FeedQueue: tasks.Client{Queue: queue}, ImportQueue: tasks.Client{Queue: queue}, Events: publisher, FeedRedis: redisClient, StatsRedis: redisClient, Alerts: &alerts.Engine{DB: db, Events: publisher}, RateLimitPerMin: rateLimit, RedisPing: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }}
+	server.Simulator = &api.Simulator{DB: db, Events: publisher}
+	if err := api.RecoverWorkflows(context.Background(), db, server.WorkflowQueue); err != nil {
+		log.Fatal("workflow recovery failed: ", err)
+	}
 	if err := api.RecoverImportJobs(context.Background(), db, tasks.Client{Queue: queue}, false); err != nil {
 		log.Fatal("import job recovery failed: ", err)
 	}

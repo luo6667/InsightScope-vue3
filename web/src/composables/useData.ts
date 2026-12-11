@@ -29,7 +29,7 @@ export function useDatasets(refetchInterval = 0) {
   return useQuery({ queryKey: queryKeys.datasets(), queryFn: listDatasets, refetchInterval })
 }
 
-/** 数据集聚合统计（支持时间过滤 / 自定义词典参数） */
+/** 数据集聚合统计（支持时间过滤） */
 export function useDatasetStats(datasetId: MaybeRefOrGetter<string>, params?: Params) {
   return useQuery({
     queryKey: computed(() => queryKeys.stats(toValue(datasetId), toValue(params))),

@@ -13,6 +13,37 @@ import (
 const AnalysisType = "analysis:run"
 const FeedType = "feed:pull"
 const ImportType = "import:run"
+const WorkflowType = "workflow:run"
+
+type WorkflowEnqueuer interface {
+	EnqueueWorkflow(context.Context, uint64) error
+}
+
+func (c Client) EnqueueWorkflow(ctx context.Context, jobID uint64) error {
+	if jobID == 0 {
+		return errors.New("job ID is required")
+	}
+	payload, err := json.Marshal(AnalysisPayload{JobID: jobID})
+	if err != nil {
+		return err
+	}
+	_, err = c.Queue.EnqueueContext(ctx, asynq.NewTask(WorkflowType, payload), asynq.Queue("workflow"), asynq.TaskID("workflow-"+strconv.FormatUint(jobID, 10)), asynq.Timeout(24*time.Hour), asynq.MaxRetry(3))
+	if errors.Is(err, asynq.ErrTaskIDConflict) {
+		if c.WorkflowInspector != nil {
+			id := "workflow-" + strconv.FormatUint(jobID, 10)
+			info, inspectErr := c.WorkflowInspector.GetTaskInfo("workflow", id)
+			if inspectErr != nil {
+				return inspectErr
+			}
+			// A persisted pending/running job must also recover after queue retry exhaustion.
+			if info.State == asynq.TaskStateArchived {
+				return c.WorkflowInspector.RunTask("workflow", id)
+			}
+		}
+		return nil
+	}
+	return err
+}
 
 type AnalysisPayload struct {
 	JobID uint64 `json:"jobId"`
@@ -68,7 +99,10 @@ type ImportEnqueuer interface {
 	EnqueueImport(context.Context, uint64) error
 }
 
-type Client struct{ Queue *asynq.Client }
+type Client struct {
+	Queue             *asynq.Client
+	WorkflowInspector *asynq.Inspector
+}
 
 func (c Client) EnqueueAnalysis(ctx context.Context, jobID uint64) error {
 	task, err := Analysis(jobID)

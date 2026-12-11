@@ -142,13 +142,38 @@ func TestFeedbackWorkflowMySQL(t *testing.T) {
 	if len(afterRename.Problems) != 1 || afterRename.Problems[0].ID != problemID || afterRename.Problems[0].CommentCount != 4 {
 		t.Fatalf("renamed card should keep receiving matching feedback: %s", regrouped.Body.String())
 	}
+	var persistedCard data.ProblemCard
+	if err := db.First(&persistedCard, problemID).Error; err != nil {
+		t.Fatal(err)
+	}
+	var latestUpdate data.ProblemEvent
+	if err := db.Where("problemId = ? AND kind = ?", problemID, "update").First(&latestUpdate).Error; err != nil {
+		t.Fatal(err)
+	}
+	if latestUpdate.Detail != "待研判 → 处理中；优先级 中 → 高；已复现，准备修复" {
+		t.Fatalf("new event not Chinese: %s", latestUpdate.Detail)
+	}
+	legacy := data.ProblemEvent{ProblemID: persistedCard.ID, Kind: "update", Detail: "pending → resolved；优先级 medium → high；备注 medium 保留原文"}
+	if err := db.Create(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
 	detail := requestJSON(s, http.MethodGet, base+"/problems/"+problemID, "")
 	if detail.Code != 200 || !strings.Contains(detail.Body.String(), "已复现") || !strings.Contains(detail.Body.String(), `"events"`) {
 		t.Fatalf("detail: %d %s", detail.Code, detail.Body.String())
 	}
+	if !strings.Contains(detail.Body.String(), "待研判 → 已解决；优先级 中 → 高；备注 medium 保留原文") {
+		t.Fatalf("legacy detail not translated: %s", detail.Body.String())
+	}
+	var unchanged data.ProblemEvent
+	if err := db.First(&unchanged, legacy.ID).Error; err != nil || unchanged.Detail != legacy.Detail {
+		t.Fatalf("historical event was rewritten: %+v %v", unchanged, err)
+	}
 	report := requestJSON(s, http.MethodPost, base+"/problem-reports", "{}")
 	if report.Code != 201 || !strings.Contains(report.Body.String(), `"inProgress":1`) || !strings.Contains(report.Body.String(), "https://example.com/a") {
 		t.Fatalf("report: %d %s", report.Code, report.Body.String())
+	}
+	if !strings.Contains(report.Body.String(), "处理中 / 高") || !strings.Contains(report.Body.String(), "待研判 → 已解决；优先级 中 → 高") {
+		t.Fatalf("report labels not Chinese: %s", report.Body.String())
 	}
 	history := requestJSON(s, http.MethodGet, base+"/problem-reports", "")
 	if history.Code != 200 || !strings.Contains(history.Body.String(), "登录问题") {

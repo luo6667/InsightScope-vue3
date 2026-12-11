@@ -6,20 +6,18 @@
  * React 的 early return → v-if / v-else；className → class；onEvents={{...}} → :on-events。
  * 回调仍是 props（onTopicFilterChange / onRangeAChange / onRangeBChange），与 React 契约同名。
  */
-import { Activity, Info, MessageSquareText, Radar, Scale, Tags, X } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { Activity, Info, MessageSquareText, Radar, Tags, X } from 'lucide-vue-next'
 
 import type { DatasetStats } from '@/api/types'
 import EChart from '@/components/EChart.vue'
 import { Card, CardHeader, Skeleton } from '@/components/ui'
-import { useTheme } from '@/composables/useTheme'
 
 import NotAnalyzed from './NotAnalyzed.vue'
-import { CHART_PALETTES, compareDonut } from './options'
-import RangeField from './RangeField.vue'
+import PeriodComparison from './PeriodComparison.vue'
 import type { ChartOptions, RangeValue } from './types'
 
 const props = defineProps<{
+  datasetId: string
   stats?: DatasetStats
   chartOptions: ChartOptions | null
   topicFilter: string | null
@@ -32,9 +30,6 @@ const props = defineProps<{
   statsB?: DatasetStats
 }>()
 
-// 时段对比两图的配色也要随主题切换：palette 变化会让模板里的 compareDonut 重新推导 option
-const { theme } = useTheme()
-const palette = computed(() => CHART_PALETTES[theme.value])
 
 /** 主题条形图点击钻取（等价 TSX 里内联的 onEvents.click） */
 const onTopicClick = (p: unknown) => {
@@ -102,43 +97,23 @@ const topicEvents = { click: onTopicClick }
         </div>
       </Card>
       <Card>
-        <CardHeader title="关键词云（内容词频）">
+        <CardHeader title="关键词云（AI 分析结果）">
           <template #icon><MessageSquareText :size="15" /></template>
         </CardHeader>
         <div class="p-3">
-          <EChart :option="chartOptions.wordcloud" class="h-52" />
+          <p class="mb-2 text-xs text-ink-400">汇总已分析 {{ stats.analyzed }} / {{ stats.total }} 条评论的关键词；同一关键词在每条评论中只计一次。</p>
+          <NotAnalyzed v-if="stats.analyzed === 0" h="h-52" />
+          <div v-else-if="!stats.keywords.length" class="flex h-52 items-center justify-center text-sm text-ink-400">已分析评论暂未提取到关键词。</div>
+          <EChart v-else :option="chartOptions.wordcloud" class="h-52" />
         </div>
       </Card>
     </div>
 
-    <!-- 时段对比 -->
-    <Card class="mt-4">
-      <CardHeader title="时段对比">
-        <template #icon><Scale :size="15" /></template>
-        <template #extra>
-          <span class="text-xs text-ink-400">两个时间段的评论情况对比</span>
-        </template>
-      </CardHeader>
-      <div class="p-4">
-        <div class="flex flex-wrap items-end gap-4">
-          <RangeField label="时段 A" :range="rangeA" :on-change="onRangeAChange" />
-          <RangeField label="时段 B" :range="rangeB" :on-change="onRangeBChange" />
-        </div>
-        <div v-if="statsA && statsB" class="mt-4 grid gap-4 lg:grid-cols-2">
-          <div class="rounded-xl border border-ink-800 bg-ink-950 p-3">
-            <div class="mb-2 text-xs font-medium text-ink-300">
-              {{ rangeA.from }} ~ {{ rangeA.to }}（{{ statsA.total }} 条）
-            </div>
-            <EChart :option="compareDonut(statsA, palette)" class="h-40" />
-          </div>
-          <div class="rounded-xl border border-ink-800 bg-ink-950 p-3">
-            <div class="mb-2 text-xs font-medium text-ink-300">
-              {{ rangeB.from }} ~ {{ rangeB.to }}（{{ statsB.total }} 条）
-            </div>
-            <EChart :option="compareDonut(statsB, palette)" class="h-40" />
-          </div>
-        </div>
-      </div>
-    </Card>
+    <PeriodComparison
+      :dataset-id="datasetId"
+      :range-a="rangeA" :range-b="rangeB"
+      :on-range-a-change="onRangeAChange" :on-range-b-change="onRangeBChange"
+      :stats-a="statsA" :stats-b="statsB"
+    />
   </div>
 </template>

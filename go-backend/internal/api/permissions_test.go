@@ -3,12 +3,50 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/gin-gonic/gin"
 	"insightscope/go-backend/internal/data"
 )
+
+func TestReplayRequiresDatasetViewPermission(t *testing.T) {
+	for _, tc := range []struct {
+		name, role string
+		view       bool
+		status     int
+	}{
+		{"admin", "admin", true, 204},
+		{"member_with_view", "member", true, 204},
+		{"member_without_view", "member", false, 403},
+	} {
+		for _, action := range []string{"start", "stop", "speed", "pause", "resume", "replay", "dismiss"} {
+			t.Run(tc.name+"_"+action, func(t *testing.T) {
+				server, mock := writeTestServer(t)
+				server.AuthEnabled = true
+				if tc.role == "member" {
+					count := 0
+					if tc.view {
+						count = 1
+					}
+					mock.ExpectQuery("SELECT count\\(\\*\\) FROM `dataset_permissions`").WithArgs(uint64(17), "9", permView).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(count))
+				}
+				r := gin.New()
+				r.Use(func(c *gin.Context) { c.Set(currentUserKey, data.User{ID: 17, Role: tc.role}) }, server.authorizeDatasetRoute)
+				r.POST("/api/datasets/:id/simulate/"+action, func(c *gin.Context) { c.Status(204) })
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/datasets/9/simulate/"+action, nil))
+				if w.Code != tc.status || strings.Contains(w.Body.String(), "管理员") {
+					t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+				}
+				if err := mock.ExpectationsWereMet(); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
 
 func TestDatasetPermissionRouteMatrix(t *testing.T) {
 	gin.SetMode(gin.TestMode)

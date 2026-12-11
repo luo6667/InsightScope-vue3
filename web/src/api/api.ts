@@ -20,6 +20,7 @@ import type {
   ImportComment,
   ProblemCard,
   ProblemComment,
+  ProblemComparison,
   ProblemEvent,
   ProblemPriority,
   ProblemReport,
@@ -78,6 +79,8 @@ export const getComment = (datasetId: string, commentId: string) =>
   )
 export const listProblems = (datasetId: string) =>
   get<{ problems: ProblemCard[] }>(`/datasets/${datasetId}/problems`).then((r) => r.problems)
+export const getProblemComparison = (datasetId: string, problemId: string, params: Record<string, string>) =>
+  get<ProblemComparison>(`/datasets/${datasetId}/problems/${problemId}/comparison`, params)
 export const createProblem = (datasetId: string, title: string) =>
   post<{ problem: ProblemCard }>(`/datasets/${datasetId}/problems`, { title }).then(
     (r) => r.problem,
@@ -183,16 +186,6 @@ export const resumeAnalysis = (datasetId: string) => post(`/datasets/${datasetId
 export const cancelAnalysis = (datasetId: string) => post(`/datasets/${datasetId}/analysis/cancel`)
 export const resetAnalysis = (datasetId: string) =>
   post<{ ok: boolean; reset: number }>(`/datasets/${datasetId}/analysis/reset`)
-
-// 实时模拟器
-export const startSimulate = (datasetId: string, speed?: number) =>
-  post<{ ok: boolean; total: number; speed: number }>(`/datasets/${datasetId}/simulate/start`, {
-    speed,
-  })
-export const stopSimulate = (datasetId: string) =>
-  post<{ ok: boolean }>(`/datasets/${datasetId}/simulate/stop`)
-export const setSimSpeed = (datasetId: string, speed: number) =>
-  post<{ ok: boolean; speed: number }>(`/datasets/${datasetId}/simulate/speed`, { speed })
 
 // 告警
 export const listRules = (datasetId?: string) =>

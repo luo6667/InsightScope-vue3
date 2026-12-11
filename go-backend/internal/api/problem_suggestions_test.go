@@ -14,6 +14,7 @@ func TestSuggestionConfirmationDoesNotOverwriteExistingLink(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	server, mock := writeTestServer(t)
 	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT `id` FROM `datasets` .* FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
 	mock.ExpectQuery("SELECT .* FROM `comments`").WillReturnRows(sqlmock.NewRows([]string{"id", "datasetId"}).AddRow(10, "7"))
 	mock.ExpectQuery("SELECT .* FROM `problem_comment_links`").WillReturnRows(sqlmock.NewRows([]string{"commentId", "problemId"}).AddRow(10, 9))
 	mock.ExpectRollback()
@@ -29,6 +30,7 @@ func TestSuggestionConfirmationDoesNotOverwriteExistingLink(t *testing.T) {
 func TestSuggestionConfirmationReportsMissingMigration(t *testing.T) {
 	server, mock := writeTestServer(t)
 	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT `id` FROM `datasets` .* FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
 	mock.ExpectQuery("SELECT .* FROM `comments`").WillReturnRows(sqlmock.NewRows([]string{"id", "datasetId"}).AddRow(10, "7"))
 	mock.ExpectQuery("SELECT .* FROM `problem_comment_links`").WillReturnError(&mysqlDriver.MySQLError{Number: 1054, Message: "unknown column"})
 	mock.ExpectRollback()
@@ -44,6 +46,7 @@ func TestSuggestionConfirmationReportsMissingMigration(t *testing.T) {
 func TestSuggestionConfirmationCreatesPraise(t *testing.T) {
 	server, mock := writeTestServer(t)
 	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT `id` FROM `datasets` .* FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
 	mock.ExpectQuery("SELECT .* FROM `comments`").WillReturnRows(sqlmock.NewRows([]string{"id", "datasetId"}).AddRow(10, "7"))
 	mock.ExpectQuery("SELECT .* FROM `problem_comment_links`").WillReturnRows(sqlmock.NewRows([]string{"commentId", "problemId"}))
 	mock.ExpectQuery("SELECT .* FROM `datasets` .* FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))

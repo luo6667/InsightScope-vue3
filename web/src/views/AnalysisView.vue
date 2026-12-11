@@ -20,7 +20,7 @@ import {
   Square,
 } from 'lucide-vue-next'
 import { motion } from 'motion-v'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import {
   cancelAnalysis,
@@ -31,10 +31,12 @@ import {
 } from '@/api/api'
 import DatasetPicker from '@/components/DatasetPicker.vue'
 import { Badge, Button, Card, CardHeader, EmptyState, PageHeader } from '@/components/ui'
+import WorkflowPanel from '@/components/WorkflowPanel.vue'
 import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useAnalysisJob, useDatasets } from '@/composables/useData'
 import { useDatasetSocket } from '@/composables/useDatasetSocket'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
+import { useWorkflow } from '@/composables/useWorkflow'
 import { errMsg } from '@/lib/errors'
 import { analysisRunSchema, firstError } from '@/lib/validation'
 import { useSettingsStore } from '@/stores/settings'
@@ -49,14 +51,18 @@ const jobTone: Record<string, 'neutral' | 'pos' | 'neg' | 'accent'> = {
 
 const { datasetId, setDatasetId } = useCurrentDataset()
 const settings = useSettingsStore()
+const modelValidation = computed(() => analysisRunSchema.safeParse(settings.$state))
+const modelConfigError = computed(() => modelValidation.value.success ? '' : firstError(modelValidation.value.error))
 const invalidate = useInvalidateDataset()
 
 const { data: datasets } = useDatasets()
 const canAnalyze = computed(() => datasets.value?.find((row) => row.id === datasetId.value)?.permissions?.includes('run_analysis') ?? false)
 const { data: job } = useAnalysisJob(datasetId)
+const { active: workflowActive } = useWorkflow(datasetId)
 
 const busy = ref(false)
 const error = ref<string | null>(null)
+watch(modelValidation, () => { error.value = null })
 
 // socket 进度实时推送（datasetId 变化由 useDatasetSocket 内部自动重订阅）
 useDatasetSocket(datasetId, {
@@ -152,39 +158,37 @@ const clearResults = () => {
     </div>
 
     <template v-if="datasetId">
+      <div v-if="canAnalyze && modelConfigError" role="status" class="mt-4 flex items-start gap-2 rounded-lg border border-amber-600/50 bg-amber-100 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/25 dark:text-amber-300">
+        <AlertTriangle :size="14" class="shrink-0" />
+        <p>{{ modelConfigError }}。模型设置按账号保存在当前浏览器，历史任务和报告仍可查看。<RouterLink to="/settings" class="ml-1 underline">前往模型设置</RouterLink></p>
+      </div>
+      <WorkflowPanel :dataset-id="datasetId" hide-config-notice />
       <div class="mt-6 flex flex-wrap items-center gap-3">
-        <Button v-if="canAnalyze" variant="primary" :disabled="busy || !!active" @click="start">
+        <Button v-if="canAnalyze" variant="primary" :disabled="busy || !!active || workflowActive || !!modelConfigError" @click="start">
           <Play :size="15" />
-          开始分析
+          仅分析情感、主题与关键词
         </Button>
-        <Button v-if="canAnalyze && job?.status === 'running'" variant="outline" @click="pause">
+        <Button v-if="canAnalyze && !workflowActive && job?.status === 'running'" variant="outline" @click="pause">
           <Pause :size="14" />
           暂停
         </Button>
-        <Button v-if="canAnalyze && job?.status === 'paused'" variant="outline" @click="resume">
+        <Button v-if="canAnalyze && !workflowActive && job?.status === 'paused'" variant="outline" @click="resume">
           <RotateCcw :size="14" />
           恢复
         </Button>
-        <Button v-if="canAnalyze && active" variant="danger" @click="cancel">
+        <Button v-if="canAnalyze && active && !workflowActive" variant="danger" @click="cancel">
           <Square :size="14" />
           取消
         </Button>
-        <Button v-if="canAnalyze" variant="ghost" :disabled="busy" @click="clearResults">
+        <Button v-if="canAnalyze" variant="ghost" :disabled="busy || workflowActive" @click="clearResults">
           <Eraser :size="14" />
           清空分析结果
         </Button>
       </div>
 
-      <div
-        v-if="!settings.apiKey"
-        class="mt-3 flex items-center gap-2 rounded-lg border border-amber-600/50 bg-amber-100 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/25 dark:text-amber-300"
-      >
-        <AlertTriangle :size="14" class="shrink-0" />
-        尚未配置 API key（内置场景已预标注，无需分析）。到「设置」填入后即可分析导入的数据。
-      </div>
       <div v-if="error" class="mt-3 text-xs text-red-600 dark:text-red-400">{{ error }}</div>
 
-      <Card v-if="job" class="mt-5">
+      <Card v-if="job && !workflowActive" class="mt-5">
         <CardHeader :title="jobTitle">
           <template #icon>
             <BrainCircuit :size="15" />
@@ -221,7 +225,7 @@ const clearResults = () => {
       </Card>
 
       <div
-        v-if="job?.status === 'done'"
+        v-if="job?.status === 'done' && !workflowActive"
         class="mt-4 rounded-lg border border-emerald-600/50 bg-emerald-100 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800/50 dark:bg-emerald-950/20 dark:text-emerald-300"
       >
         分析完成，去「监控台」查看情感分布 / 主题 / 趋势图表

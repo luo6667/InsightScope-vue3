@@ -14,6 +14,9 @@ func TestDeleteDatasetRemovesRelatedRecordsAtomically(t *testing.T) {
 	server, mock := writeTestServer(t)
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT .* FROM `datasets` .* FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(8))
+	for _, table := range []string{"replay_items", "replay_sessions", "evaluation_predictions", "evaluation_runs"} {
+		mock.ExpectExec("DELETE FROM `" + table + "`").WillReturnResult(sqlmock.NewResult(0, 0))
+	}
 	mock.ExpectQuery("SELECT count\\(\\*\\) FROM `import_jobs`").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery("SELECT .*filePath.* FROM `import_previews`").WillReturnRows(sqlmock.NewRows([]string{"filePath"}))
 	for _, table := range []string{"import_previews", "import_jobs", "classification_labels"} {
@@ -42,6 +45,9 @@ func TestDeleteDatasetRollsBackOnFailure(t *testing.T) {
 	server, mock := writeTestServer(t)
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT .* FROM `datasets` .* FOR UPDATE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(8))
+	for _, table := range []string{"replay_items", "replay_sessions", "evaluation_predictions", "evaluation_runs"} {
+		mock.ExpectExec("DELETE FROM `" + table + "`").WillReturnResult(sqlmock.NewResult(0, 0))
+	}
 	mock.ExpectQuery("SELECT count\\(\\*\\) FROM `import_jobs`").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery("SELECT .*filePath.* FROM `import_previews`").WillReturnRows(sqlmock.NewRows([]string{"filePath"}))
 	for _, table := range []string{"import_previews", "import_jobs", "classification_labels"} {

@@ -30,6 +30,7 @@ type Server struct {
 	CORSOrigins     []string
 	Credentials     analysis.Credentials
 	Queue           tasks.Enqueuer
+	WorkflowQueue   tasks.WorkflowEnqueuer
 	FeedQueue       tasks.FeedEnqueuer
 	ImportQueue     tasks.ImportEnqueuer
 	Events          analysis.EventPublisher
@@ -88,10 +89,16 @@ func (s Server) Router() *gin.Engine {
 		admins := api.Group("/users", s.requireAdmin)
 		admins.POST("", s.createUser)
 		admins.PATCH("/:userId", s.changeUser)
+		admins.DELETE("/:userId", s.deleteUser)
 		admins.GET("/:userId/dataset-permissions", s.memberGrants)
 		admins.PUT("/:userId/dataset-permissions", s.memberGrants)
 	}
 	api.Use(s.authorizeDatasetRoute)
+	api.Use(s.guardWorkflowMutations)
+	api.GET("/datasets/:id/workflows/current", s.currentWorkflow)
+	api.POST("/datasets/:id/workflows", s.createWorkflow)
+	api.POST("/datasets/:id/workflows/:workflowId/:action", s.controlWorkflow)
+	api.GET("/datasets/:id/workflows/:workflowId/items", s.workflowItems)
 	api.GET("/datasets", s.listDatasets)
 	api.GET("/scenarios", listScenarios)
 	api.POST("/datasets", s.createDataset)
@@ -115,8 +122,14 @@ func (s Server) Router() *gin.Engine {
 	api.GET("/datasets/:id/classification-labels", s.listClassificationLabels)
 	api.PATCH("/datasets/:id/classification-labels/:labelId", s.reviewClassificationLabel)
 	api.GET("/datasets/:id/classification-quality", s.classificationQuality)
+	api.GET("/datasets/:id/classification-runs", s.listEvaluationRuns)
+	api.POST("/datasets/:id/classification-runs", s.createAssistEvaluation)
+	api.GET("/datasets/:id/classification-runs/:runId", s.getEvaluation)
+	api.POST("/datasets/:id/classification-runs/:runId/close", s.closeAssistEvaluation)
+	api.POST("/datasets/:id/classification-runs/:runId/sample", s.sampleEvaluation)
+	api.PATCH("/datasets/:id/classification-runs/:runId/predictions/:predictionId", s.reviewEvaluation)
 	api.GET("/datasets/:id/problems/:problemId", s.getProblem)
-	api.GET("/datasets/:id/problems/:problemId/trend", s.problemTrend)
+	api.GET("/datasets/:id/problems/:problemId/comparison", s.problemComparison)
 	api.PATCH("/datasets/:id/problems/:problemId", s.updateProblem)
 	api.POST("/datasets/:id/problems/:problemId/recurrence/dismiss", s.dismissRecurrence)
 	api.POST("/datasets/:id/problems/:problemId/comments", s.assignProblemComment)
@@ -143,6 +156,11 @@ func (s Server) Router() *gin.Engine {
 	api.POST("/datasets/:id/feed/stop", s.stopFeed)
 	api.POST("/datasets/:id/feed/pull", s.pullFeed)
 	api.POST("/datasets/:id/simulate/start", s.startSimulation)
+	api.GET("/datasets/:id/simulate", s.getSimulation)
+	api.POST("/datasets/:id/simulate/pause", s.pauseSimulation)
+	api.POST("/datasets/:id/simulate/resume", s.resumeSimulation)
+	api.POST("/datasets/:id/simulate/replay", s.replaySimulation)
+	api.POST("/datasets/:id/simulate/dismiss", s.dismissSimulationAlert)
 	api.POST("/datasets/:id/simulate/stop", s.stopSimulation)
 	api.POST("/datasets/:id/simulate/speed", s.changeSimulationSpeed)
 	api.GET("/alerts/rules", s.listRules)

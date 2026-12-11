@@ -53,6 +53,9 @@ func main() {
 			if err := tasks.Recover(checkCtx, db, tasks.Client{Queue: queue}); err != nil && ctx.Err() == nil {
 				log.Printf("[analysis] scheduler recovery: %v", err)
 			}
+			if err := api.RecoverWorkflows(checkCtx, db, tasks.Client{Queue: queue, WorkflowInspector: asynq.NewInspectorFromRedisClient(client)}); err != nil && ctx.Err() == nil {
+				log.Printf("[workflow] scheduler recovery: %v", err)
+			}
 		}
 		check()
 		ticker := time.NewTicker(time.Minute)

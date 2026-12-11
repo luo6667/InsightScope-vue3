@@ -19,10 +19,10 @@ export type Sentiment = (typeof SENTIMENTS)[number]
  * 设置页允许留空保存,但点击「开始分析」前必须校验必填,避免把空配置发给后端。
  */
 export const analysisRunSchema = z.object({
-  apiKey: z.string().trim().min(1).max(1024),
-  baseUrl: z.string().trim().min(1).max(2048),
-  model: z.string().trim().min(1).max(128),
-  temperature: z.number().min(0).max(2),
+  apiKey: z.string().trim().min(1, '当前账号尚未配置 API Key').max(1024, 'API Key 过长，请检查模型设置'),
+  baseUrl: z.string().trim().min(1, '尚未配置 AI 服务地址').max(2048, 'AI 服务地址过长').url('AI 服务地址格式不正确').refine(value => /^https?:\/\//i.test(value), 'AI 服务地址必须使用 http 或 https'),
+  model: z.string().trim().min(1, '尚未配置模型名称').max(128, '模型名称过长'),
+  temperature: z.number({ invalid_type_error: 'temperature 必须为数字' }).min(0, 'temperature 需在 0 ~ 2 之间').max(2, 'temperature 需在 0 ~ 2 之间'),
 })
 export type AnalysisRunInput = z.infer<typeof analysisRunSchema>
 

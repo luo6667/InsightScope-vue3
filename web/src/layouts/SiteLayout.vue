@@ -24,6 +24,7 @@ import {
   Settings,
   Sun,
   Upload,
+  UserRound,
   Users,
 } from 'lucide-vue-next'
 import { motion } from 'motion-v'
@@ -82,6 +83,8 @@ const logout = async () => {
 
 const mobileNav = computed(() => nav.filter((n) => n.mobile))
 const insightNav = nav.slice(4)
+const canAccessQuality = computed(() => route.matched.length > 0 && (currentUser.value?.role === 'admin' || (datasets.value?.some(dataset => dataset.permissions?.includes('view') && dataset.permissions?.includes('manage_problems')) ?? false)))
+const qualityHref = computed(() => typeof route.query.dataset === 'string' ? `/quality?dataset=${encodeURIComponent(route.query.dataset)}` : '/quality')
 const dataNav = computed(() =>
   nav
     .slice(0, 4)
@@ -99,7 +102,8 @@ const isActive = (to: string) => route.path === to
   <div class="min-h-[100dvh]">
     <!-- 桌面悬浮岛（lg 以上） -->
     <nav
-      class="desktop-nav island-glass fixed left-6 top-1/2 z-50 hidden max-h-[calc(100dvh-2.5rem)] w-56 -translate-y-1/2 flex-col overflow-hidden rounded-3xl py-3 lg:flex"
+      aria-label="主导航"
+      class="desktop-nav island-glass fixed left-6 top-1/2 z-50 hidden max-h-[calc(100dvh-2.5rem)] w-56 -translate-y-1/2 flex-col overflow-y-auto overscroll-contain rounded-3xl py-4 [scrollbar-width:thin] lg:flex"
     >
       <div class="nav-brand flex shrink-0 items-center gap-3 border-b border-ink-800/80 px-4 pb-3">
         <span
@@ -113,14 +117,14 @@ const isActive = (to: string) => route.path === to
         </div>
       </div>
 
-      <div class="nav-groups flex flex-col gap-2">
-        <div class="nav-section">
+      <div class="nav-groups flex shrink-0 flex-col gap-3">
+        <div class="nav-section px-2.5">
           <div
-            class="nav-group-title px-2.5 pb-1.5 pt-2 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-500"
+            class="nav-group-title"
           >
             数据
           </div>
-          <div class="nav-list flex flex-col gap-2 px-2.5">
+          <div class="nav-list flex flex-col gap-2">
             <IslandItem
               v-for="item in dataNav"
               :key="item.to"
@@ -132,13 +136,13 @@ const isActive = (to: string) => route.path === to
           </div>
         </div>
 
-        <div class="nav-section">
+        <div class="nav-section px-2.5">
           <div
-            class="nav-group-title px-2.5 pb-1.5 pt-2 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-500"
+            class="nav-group-title"
           >
             洞察
           </div>
-          <div class="nav-list flex flex-col gap-2 px-2.5">
+          <div class="nav-list flex flex-col gap-2">
             <IslandItem
               v-for="item in insightNav"
               :key="item.to"
@@ -151,13 +155,18 @@ const isActive = (to: string) => route.path === to
         </div>
       </div>
 
-      <div class="nav-footer shrink-0 border-t border-ink-800/80 px-2.5 pt-2">
-        <div class="nav-footer-label mb-1 flex items-center justify-between gap-2 px-3.5 text-[11px] text-ink-500">
-          <span>管理</span><span class="truncate">{{ currentUser?.displayName }}</span>
+      <div class="nav-footer mt-3 shrink-0 border-t border-ink-800/80 px-2.5">
+        <div class="nav-group-title">管理</div>
+        <div v-if="currentUser" aria-label="当前账号" class="nav-account mb-2 flex items-center gap-3 rounded-xl border border-accent-500/20 bg-accent-500/8 px-3 py-3">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent-500/15 text-accent-500"><UserRound :size="20" /></span>
+          <div class="min-w-0">
+            <p class="truncate text-[15px] font-semibold leading-5 text-ink-100" :title="currentUser.displayName">{{ currentUser.displayName }}</p>
+            <p class="mt-1 text-xs font-medium text-ink-400">{{ currentUser.role === 'admin' ? '管理员' : '普通员工' }}</p>
+          </div>
         </div>
         <IslandItem
-          v-if="currentUser?.role === 'admin'"
-          to="/quality"
+          v-if="canAccessQuality"
+          :to="qualityHref"
           label="归类评估"
           :icon="CheckCheck"
           :active="isActive('/quality')"
@@ -202,7 +211,7 @@ const isActive = (to: string) => route.path === to
     </nav>
 
     <!-- 移动端底部 Tab（lg 以下） -->
-    <nav class="island-glass fixed bottom-3 left-3 right-3 z-50 rounded-2xl px-2 py-2 lg:hidden">
+    <nav aria-label="移动导航" class="island-glass fixed bottom-3 left-3 right-3 z-50 rounded-2xl px-2 py-2 lg:hidden">
       <div class="flex items-center justify-around">
         <RouterLink
           v-for="item in mobileNav"
@@ -213,6 +222,9 @@ const isActive = (to: string) => route.path === to
         >
           <component :is="item.icon" :size="18" :stroke-width="2" />
           {{ item.label }}
+        </RouterLink>
+        <RouterLink v-if="canAccessQuality" :to="qualityHref" class="flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px]" :class="isActive('/quality') ? 'text-accent-600 dark:text-accent-400' : 'text-ink-400'">
+          <CheckCheck :size="18" :stroke-width="2" />质检
         </RouterLink>
         <button
           class="flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px] text-ink-400"
@@ -240,6 +252,15 @@ const isActive = (to: string) => route.path === to
 </template>
 
 <style scoped>
+.nav-group-title {
+  padding: 0.75rem 0.875rem 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  letter-spacing: 0.08em;
+  color: var(--ink-400);
+}
+
 @media (min-width: 1024px) and (max-height: 850px) {
   .nav-list {
     gap: 0.125rem;
@@ -272,8 +293,9 @@ const isActive = (to: string) => route.path === to
     padding-top: 0.25rem;
   }
 
-  .nav-footer-label {
-    margin-bottom: 0;
+  .nav-account {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
   }
 
   .nav-logout {

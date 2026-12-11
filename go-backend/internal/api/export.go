@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -56,6 +57,26 @@ func commentFilter(c *gin.Context, db *gorm.DB, id uint64) (*gorm.DB, bool) {
 		return nil, false
 	}
 	query := db.WithContext(c.Request.Context()).Model(&data.Comment{}).Where("datasetId = ?", id)
+	if raw := c.Query("problemId"); raw != "" {
+		problemID, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil || problemID == 0 {
+			c.JSON(400, gin.H{"error": "问题类型 ID 不合法"})
+			return nil, false
+		}
+		if hasFrom && hasTo && from.After(to) {
+			c.JSON(400, gin.H{"error": "起止时间不合法"})
+			return nil, false
+		}
+		if _, err := activeComparisonProblem(db.WithContext(c), strconv.FormatUint(id, 10), problemID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				c.JSON(404, gin.H{"error": "问题类型不存在或已合并，请重新选择"})
+			} else {
+				c.JSON(500, gin.H{"error": "问题类型查询失败"})
+			}
+			return nil, false
+		}
+		query = query.Where("comments.id IN (SELECT commentId FROM problem_comment_links WHERE problemId = ?)", problemID)
+	}
 	if sentiment != "" {
 		query = query.Where("sentiment = ?", sentiment)
 	}

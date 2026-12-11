@@ -84,6 +84,17 @@ export interface ImportBatch {
 
 export type ProblemStatus = 'pending' | 'in_progress' | 'resolved' | 'ignored'
 export type ProblemPriority = 'low' | 'medium' | 'high'
+export interface ProblemPeriodCounts {
+  total: number
+  problemCount: number
+  unassignedCount: number
+  share: number | null
+}
+export interface ProblemComparison {
+  problem: { id: string; title: string; effectiveAt: string | null }
+  a: ProblemPeriodCounts
+  b: ProblemPeriodCounts
+}
 export interface ProblemCard {
   id: string
   kind: 'problem' | 'praise'
@@ -111,7 +122,7 @@ export interface ProblemComment {
   author: string
   platform?: string
   sourceUrl?: string
-  assignmentSource?: 'legacy' | 'manual' | 'rule' | 'ai'
+  assignmentSource?: 'legacy' | 'manual' | 'rule' | 'ai' | 'automation'
   assignmentEvidence?: string
   sentiment: Sentiment
   timestamp: string

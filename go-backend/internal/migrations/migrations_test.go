@@ -103,6 +103,23 @@ func TestApplyRecordsVersionAfterSchemaChange(t *testing.T) {
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs("029_problem_kind.sql").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectExec("ALTER TABLE problem_cards ADD COLUMN kind").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("INSERT INTO schema_migrations").WithArgs("029_problem_kind.sql").WillReturnResult(sqlmock.NewResult(0, 1))
+	for _, item := range []struct{ version, table string }{{"030_workflow_jobs.sql", "workflow_jobs"}, {"031_workflow_items.sql", "workflow_items"}} {
+		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs(item.version).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectExec("CREATE TABLE IF NOT EXISTS " + item.table).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec("INSERT INTO schema_migrations").WithArgs(item.version).WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+	for _, item := range []struct{ version, prefix string }{
+		{"032_evaluation_runs.sql", "CREATE TABLE IF NOT EXISTS evaluation_runs"},
+		{"033_evaluation_predictions.sql", "CREATE TABLE IF NOT EXISTS evaluation_predictions"},
+		{"034_workflow_evaluation.sql", "ALTER TABLE workflow_jobs"},
+		{"035_clear_legacy_reviews.sql", "UPDATE classification_labels"},
+		{"036_replay_sessions.sql", "CREATE TABLE IF NOT EXISTS replay_sessions"},
+		{"037_replay_items.sql", "CREATE TABLE IF NOT EXISTS replay_items"},
+	} {
+		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs(item.version).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectExec(item.prefix).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec("INSERT INTO schema_migrations").WithArgs(item.version).WillReturnResult(sqlmock.NewResult(0, 1))
+	}
 	mock.ExpectExec("SELECT RELEASE_LOCK").WillReturnResult(sqlmock.NewResult(0, 0))
 	if err := Apply(context.Background(), db); err != nil {
 		t.Fatal(err)

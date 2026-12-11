@@ -1,19 +1,10 @@
 <script setup lang="ts">
-/**
- * 📘 DashboardView.vue —— 取代 src/views/DashboardPage.tsx
- *
- * 舆情监控台：useDatasets / useDatasetStats 拉数据 → 四张 ECharts 图表（option 工厂在
- * components/dashboard/options.ts）；useDatasetSocket 订阅评论流入 / 告警 / 模拟器状态并用 ref 增量更新；
- * 渲染拆成 OverviewStats / LiveMonitor / ChartGrid / RecentComments 四个子组件，回调仍是 props（与 React 同名）。
- * 相比 React 版：useState → ref、useEffect(deps) → watch + onCleanup、chartOptions 的 IIFE → computed
- * （承担 React Compiler 的记忆化语义：stats 不变则引用稳定）、query 的 data 是 Ref（脚本 .value / 模板自动解包）。
- */
 import { Radar } from 'lucide-vue-next'
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 
-import { setSimSpeed, startSimulate, stopSimulate } from '@/api/api'
-import type { Alert, CommentRow } from '@/api/types'
+import type { CommentRow } from '@/api/types'
 import CommentModal from '@/components/CommentModal.vue'
+import ConfirmationDialog from '@/components/ConfirmationDialog.vue'
 import LiveMonitor from '@/components/dashboard/LiveMonitor.vue'
 import {
   CHART_PALETTES,
@@ -23,20 +14,21 @@ import {
   wordcloudOption,
 } from '@/components/dashboard/options'
 import OverviewStats from '@/components/dashboard/OverviewStats.vue'
+import { periodParams, validPeriod } from '@/components/dashboard/periods'
 import RecentComments from '@/components/dashboard/RecentComments.vue'
 import type { RangeValue } from '@/components/dashboard/types'
 import DatasetPicker from '@/components/DatasetPicker.vue'
 import { EmptyState, PageHeader } from '@/components/ui'
 import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useComments, useDatasets, useDatasetStats } from '@/composables/useData'
-import { useDatasetSocket } from '@/composables/useDatasetSocket'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
+import { useReplay } from '@/composables/useReplay'
 import { useTheme } from '@/composables/useTheme'
-import { customDictKey } from '@/lib/customDict'
-import { errMsg } from '@/lib/errors'
-import { getSocket } from '@/lib/socket'
 
-const ChartGrid = defineAsyncComponent({ loader: () => import('@/components/dashboard/ChartGrid.vue'), suspensible: false })
+const ChartGrid = defineAsyncComponent({
+  loader: () => import('@/components/dashboard/ChartGrid.vue'),
+  suspensible: false,
+})
 
 function daysAgo(n: number): string {
   const d = new Date()
@@ -49,25 +41,13 @@ function daysAgo(n: number): string {
  * 原先发 `${date}T00:00:00`（无时区）会被后端按**服务器时区**解析，浏览器与服务器时区不一致时，
  * 「最近 7 天」会整体偏移；这里统一按浏览器本地日边界取绝对时刻（同 TZ 下结果完全一致）。
  */
-function localDayStart(date: string): string {
-  return new Date(`${date}T00:00:00`).toISOString()
-}
-
-function localDayEnd(date: string): string {
-  return new Date(`${date}T23:59:59.999`).toISOString()
-}
-
 const invalidate = useInvalidateDataset()
 // 当前主题（模块级单例）：图表的调色板依赖它，切换深浅色时自动重算
 const { theme } = useTheme()
 const { datasetId, setDatasetId } = useCurrentDataset()
 
 const { data: datasets } = useDatasets()
-// 自定义词典：加入词云统计（localStorage，设置页配置）
-const dictKey = customDictKey()
-const dictParam: Record<string, unknown> | undefined = dictKey ? { dictionary: dictKey } : undefined
-
-const { data: stats } = useDatasetStats(datasetId, dictParam)
+const { data: stats } = useDatasetStats(datasetId)
 // 主题钻取：点击主题图后按主题筛选评论
 const topicFilter = ref<string | null>(null)
 const commentParams = computed<Record<string, unknown>>(() => ({
@@ -79,137 +59,36 @@ const { data: commentsRes } = useComments(datasetId, commentParams)
 // 时段对比：最近 7 天 vs 前 7 天
 const rangeA = ref<RangeValue>({ from: daysAgo(7), to: daysAgo(0) })
 const rangeB = ref<RangeValue>({ from: daysAgo(14), to: daysAgo(8) })
-const rangeAParams = computed<Record<string, unknown>>(() => ({
-  from: localDayStart(rangeA.value.from),
-  to: localDayEnd(rangeA.value.to),
-  ...dictParam,
-}))
-const rangeBParams = computed<Record<string, unknown>>(() => ({
-  from: localDayStart(rangeB.value.from),
-  to: localDayEnd(rangeB.value.to),
-  ...dictParam,
-}))
+const rangeAParams = computed(() =>
+  validPeriod(rangeA.value) ? periodParams(rangeA.value) : undefined,
+)
+const rangeBParams = computed(() =>
+  validPeriod(rangeB.value) ? periodParams(rangeB.value) : undefined,
+)
 const { data: statsA } = useDatasetStats(datasetId, rangeAParams)
 const { data: statsB } = useDatasetStats(datasetId, rangeBParams)
 
 // 评论详情弹窗
 const selectedComment = ref<CommentRow | null>(null)
 
-// 实时监控状态
-const liveComments = ref<CommentRow[]>([])
-const alerts = ref<Alert[]>([])
-const simRunning = ref(false)
-const speed = ref(5)
-const simError = ref<string | null>(null)
-const socket = getSocket()
-const socketConnected = ref(socket.connected)
-const onSocketConnect = () => { socketConnected.value = true }
-const onSocketDisconnect = () => {
-  socketConnected.value = false
-  if (simRunning.value) simError.value = '实时连接已断开，评论暂时无法显示，正在尝试重连。'
-}
-const onSocketJoinError = (payload: { datasetId?: string; error?: string }) => {
-  if (payload.datasetId === datasetId.value) simError.value = payload.error || '实时连接无法订阅当前评论集'
-}
-onMounted(() => {
-  socket.on('connect', onSocketConnect)
-  socket.on('disconnect', onSocketDisconnect)
-  socket.on('join-error', onSocketJoinError)
-  socketConnected.value = socket.connected
-})
-onUnmounted(() => {
-  socket.off('connect', onSocketConnect)
-  socket.off('disconnect', onSocketDisconnect)
-  socket.off('join-error', onSocketJoinError)
-})
-const inflow = ref(0)
-const windowSentiments = ref<CommentRow['sentiment'][]>([])
-
-const windowNegRate = computed(() => {
-  const list = windowSentiments.value
-  return list.length ? Math.round((list.filter((s) => s === 'neg').length / list.length) * 100) : 0
-})
-
-// 切换数据集时重置实时状态 + 停止旧模拟器
-// React 的 useEffect(fn, [datasetId]) → watch + onCleanup：immediate 对齐「挂载时也执行一次」，
-// onCleanup 在下次触发前与组件卸载时执行，等价于 React effect 的 cleanup。
-watch(
-  datasetId,
-  (id, _prev, onCleanup) => {
-    liveComments.value = []
-    alerts.value = []
-    simRunning.value = false
-    inflow.value = 0
-    windowSentiments.value = []
-    simError.value = null
-    topicFilter.value = null
-    selectedComment.value = null
-    // 切走时停止该数据集的模拟器（重新播放从头开始）；无数据集时跳过空 id 请求
-    onCleanup(() => {
-      if (!id) return
-      void stopSimulate(id).catch(() => {})
-    })
-  },
-  { immediate: true },
+const canControlSimulation = computed(
+  () =>
+    datasets.value
+      ?.find((dataset) => dataset.id === datasetId.value)
+      ?.permissions?.includes('view') ?? false,
 )
-
-// socket 订阅：实时评论 / 告警（含浏览器通知）/ 模拟状态
-useDatasetSocket(datasetId, {
-  'comment:stream': (payload) => {
-    const c = payload as CommentRow
-    liveComments.value = [c, ...liveComments.value].slice(0, 6)
-    inflow.value += 1
-    windowSentiments.value = [...windowSentiments.value, c.sentiment].slice(-20)
-  },
-  'alert:new': (payload) => {
-    const a = payload as Alert
-    alerts.value = [a, ...alerts.value].slice(0, 3)
-    if ('Notification' in window) {
-      if (Notification.permission === 'granted') {
-        new Notification(`舆情告警${a.severity === 'critical' ? '（严重）' : ''}`, {
-          body: a.message,
-        })
-      } else if (Notification.permission === 'default') {
-        void Notification.requestPermission()
-      }
-    }
-  },
-  'sim:status': (payload) => {
-    simRunning.value = (payload as { running: boolean }).running
-  },
+const replay = useReplay(datasetId, canControlSimulation)
+const {
+  state: replayState,
+  busy: replayBusy,
+  error: replayError,
+  loading: replayLoading,
+  pendingReplay,
+} = replay
+watch(datasetId, () => {
+  topicFilter.value = null
+  selectedComment.value = null
 })
-
-const changeSpeed = async (v: number) => {
-  speed.value = v
-  if (simRunning.value) {
-    try {
-      await setSimSpeed(datasetId.value, v)
-    } catch {
-      /* 忽略 */
-    }
-  }
-}
-
-const toggleSim = async () => {
-  simError.value = null
-  try {
-    if (simRunning.value) {
-      await stopSimulate(datasetId.value)
-      simRunning.value = false
-    } else {
-      if (!socketConnected.value) {
-        socket.connect()
-        simError.value = '实时连接尚未建立，请检查后端连接后重试。'
-        return
-      }
-      const r = await startSimulate(datasetId.value, speed.value)
-      simRunning.value = true
-      speed.value = r.speed
-    }
-  } catch (e) {
-    simError.value = errMsg(e)
-  }
-}
 
 const current = computed(() => datasets.value?.find((d) => d.id === datasetId.value))
 
@@ -228,15 +107,6 @@ const chartOptions = computed(() => {
 })
 
 // 子组件回调仍是 props（与 React 契约同名），这里统一包一层，避免在模板里写行内箭头函数
-const handleSpeedChange = (v: number) => {
-  void changeSpeed(v)
-}
-const handleToggleSim = () => {
-  void toggleSim()
-}
-const handleDismissAlert = (id: string) => {
-  alerts.value = alerts.value.filter((x) => x.id !== id)
-}
 const handleTopicFilterChange = (t: string | null) => {
   topicFilter.value = t
 }
@@ -278,18 +148,26 @@ const handleSaved = () => {
     <template v-if="datasetId && current">
       <OverviewStats :stats="stats" :current="current" />
       <LiveMonitor
-        :sim-running="simRunning"
-        :speed="speed"
-        :on-speed-change="handleSpeedChange"
-        :on-toggle-sim="handleToggleSim"
-        :sim-error="simError"
-        :inflow="inflow"
-        :window-neg-rate="windowNegRate"
-        :alerts="alerts"
-        :on-dismiss-alert="handleDismissAlert"
-        :live-comments="liveComments"
+        :can-control="canControlSimulation"
+        :state="replayState"
+        :busy="replayBusy || replayLoading"
+        :error="replayError"
+        :on-action="(name) => replay.action(name)"
+        :on-replay="replay.replay"
+        :on-speed-change="(speed) => replay.action('speed', { speed })"
+        :on-dismiss-alert="(alertId) => replay.action('dismiss', { alertId })"
+        :on-refresh="() => replay.refresh()"
+      />
+      <ConfirmationDialog
+        v-if="pendingReplay"
+        title="重新播放评论"
+        message="将清零本轮已流入、负面率窗口和模拟告警，使用当前评论和分析结果从第一条重新播放。确定重播吗？"
+        confirm-label="确认重播"
+        :on-confirm="replay.confirmReplay"
+        :on-cancel="() => (pendingReplay = null)"
       />
       <ChartGrid
+        :dataset-id="datasetId"
         :stats="stats"
         :chart-options="chartOptions"
         :topic-filter="topicFilter"
