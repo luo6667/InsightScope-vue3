@@ -22,3 +22,15 @@ npm-debug.log*
 # 编辑器
 .vscode/
 .idea/
+
+# 本地运行数据和数据库备份
+/.backups/
+/go-backend/.local/
+/go-backend/.openidea/
+
+# 前端生成文件和测试产物
+/web/.npm-cache/
+/web/test-results/
+/web/playwright-report/
+/web/src/types/auto-imports.d.ts
+/web/src/types/components.d.ts
