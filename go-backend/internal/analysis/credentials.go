@@ -59,6 +59,10 @@ func NewCredentials(encodedKey string) (Credentials, error) {
 }
 
 func (c Credentials) Encrypt(jobID uint64, config AIConfig) (nonce, ciphertext []byte, err error) {
+	return c.EncryptScoped(strconv.FormatUint(jobID, 10), config)
+}
+
+func (c Credentials) EncryptScoped(scope string, config AIConfig) (nonce, ciphertext []byte, err error) {
 	plaintext, err := json.Marshal(config)
 	if err != nil {
 		return nil, nil, err
@@ -67,12 +71,16 @@ func (c Credentials) Encrypt(jobID uint64, config AIConfig) (nonce, ciphertext [
 	if _, err = rand.Read(nonce); err != nil {
 		return nil, nil, err
 	}
-	ciphertext = c.AEAD.Seal(nil, nonce, plaintext, []byte(strconv.FormatUint(jobID, 10)))
+	ciphertext = c.AEAD.Seal(nil, nonce, plaintext, []byte(scope))
 	return nonce, ciphertext, nil
 }
 
 func (c Credentials) Decrypt(jobID uint64, nonce, ciphertext []byte) (AIConfig, error) {
-	plaintext, err := c.AEAD.Open(nil, nonce, ciphertext, []byte(strconv.FormatUint(jobID, 10)))
+	return c.DecryptScoped(strconv.FormatUint(jobID, 10), nonce, ciphertext)
+}
+
+func (c Credentials) DecryptScoped(scope string, nonce, ciphertext []byte) (AIConfig, error) {
+	plaintext, err := c.AEAD.Open(nil, nonce, ciphertext, []byte(scope))
 	if err != nil {
 		return AIConfig{}, errors.New("分析任务凭据解密失败")
 	}

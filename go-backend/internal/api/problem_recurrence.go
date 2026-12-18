@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"insightscope/go-backend/internal/data"
+	"insightscope/go-backend/internal/wiki"
 )
 
 // Keep this prefix stable: recurrence events also identify previously seen evidence.
@@ -40,6 +41,9 @@ func recordProblemRecurrence(tx *gorm.DB, card *data.ProblemCard, comment data.C
 		return nil
 	}
 	if err := tx.Create(&data.ProblemEvent{ProblemID: card.ID, Kind: "recurrence", Detail: detail, ActorID: actorID}).Error; err != nil {
+		return err
+	}
+	if err := wiki.RecordRecurrence(tx, card.ID); err != nil {
 		return err
 	}
 	return refreshProblemRecurrence(tx, card)

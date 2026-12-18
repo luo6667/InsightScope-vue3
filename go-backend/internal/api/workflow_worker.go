@@ -222,6 +222,10 @@ func (s Server) analyzeWorkflowBatch(ctx context.Context, db *gorm.DB, job data.
 }
 
 func (s Server) workflowChat(ctx context.Context, cfg analysis.AIConfig, system string, input any) (string, error) {
+	return s.workflowChatWithLimit(ctx, cfg, system, input, 4000)
+}
+
+func (s Server) workflowChatWithLimit(ctx context.Context, cfg analysis.AIConfig, system string, input any, maxTokens int) (string, error) {
 	client := s.HTTPClient
 	if client == nil {
 		client = ai.NewPublicClient()
@@ -230,7 +234,7 @@ func (s Server) workflowChat(ctx context.Context, cfg analysis.AIConfig, system 
 	if err != nil {
 		return "", err
 	}
-	payload, err := json.Marshal(map[string]any{"model": cfg.Model, "temperature": cfg.Temperature, "stream": false, "max_tokens": 4000, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(user)}}})
+	payload, err := json.Marshal(map[string]any{"model": cfg.Model, "temperature": cfg.Temperature, "stream": false, "max_tokens": maxTokens, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(user)}}})
 	if err != nil {
 		return "", err
 	}

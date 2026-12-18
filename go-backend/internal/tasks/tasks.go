@@ -14,6 +14,29 @@ const AnalysisType = "analysis:run"
 const FeedType = "feed:pull"
 const ImportType = "import:run"
 const WorkflowType = "workflow:run"
+const WikiType = "wiki:generate"
+
+type WikiEnqueuer interface {
+	EnqueueWiki(context.Context, uint64, uint32) error
+}
+
+type WikiPayload struct {
+	PageID  uint64 `json:"pageId"`
+	Attempt uint32 `json:"attempt"`
+}
+
+func (c Client) EnqueueWiki(ctx context.Context, pageID uint64, attempt uint32) error {
+	payload, err := json.Marshal(WikiPayload{PageID: pageID, Attempt: attempt})
+	if err != nil {
+		return err
+	}
+	id := "wiki-" + strconv.FormatUint(pageID, 10) + "-" + strconv.FormatUint(uint64(attempt), 10)
+	_, err = c.Queue.EnqueueContext(ctx, asynq.NewTask(WikiType, payload), asynq.Queue("wiki"), asynq.TaskID(id), asynq.Timeout(4*time.Minute), asynq.MaxRetry(2))
+	if errors.Is(err, asynq.ErrTaskIDConflict) {
+		return nil
+	}
+	return err
+}
 
 type WorkflowEnqueuer interface {
 	EnqueueWorkflow(context.Context, uint64) error

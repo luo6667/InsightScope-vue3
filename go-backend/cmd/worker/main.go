@@ -66,7 +66,7 @@ func main() {
 	}
 	publisher := realtime.Publisher{Redis: redisClient}
 	worker := analysis.Worker{DB: db, Credentials: credentials, Events: publisher, Locks: analysis.RedisLocks{Redis: redisClient}, Alerts: &alerts.Engine{DB: db, Events: publisher}, CacheVersioning: true}
-	server := asynq.NewServer(asynq.RedisClientOpt{Addr: redisAddr, Password: redisPassword}, asynq.Config{Concurrency: 4, Queues: map[string]int{"analysis": 1, "feed": 1, "import": 1, "workflow": 1}})
+	server := asynq.NewServer(asynq.RedisClientOpt{Addr: redisAddr, Password: redisPassword}, asynq.Config{Concurrency: 4, Queues: map[string]int{"analysis": 1, "feed": 1, "import": 1, "workflow": 1, "wiki": 1}})
 	mux := asynq.NewServeMux()
 	mux.HandleFunc(tasks.AnalysisType, worker.Handle)
 	feedWorker := api.Server{DB: db, FeedRedis: redisClient, StatsRedis: redisClient, Events: publisher, Alerts: worker.Alerts}
@@ -74,6 +74,7 @@ func main() {
 	mux.HandleFunc(tasks.ImportType, feedWorker.HandleImport)
 	workflowWorker := api.Server{DB: db, AuthEnabled: true, Credentials: credentials}
 	mux.HandleFunc(tasks.WorkflowType, workflowWorker.HandleWorkflow)
+	mux.HandleFunc(tasks.WikiType, workflowWorker.HandleWiki)
 	if err := api.RecoverWorkflows(context.Background(), db, tasks.Client{Queue: queue, WorkflowInspector: asynq.NewInspectorFromRedisClient(redisClient)}); err != nil {
 		log.Fatal(err)
 	}

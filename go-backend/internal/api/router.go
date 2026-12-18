@@ -31,6 +31,7 @@ type Server struct {
 	Credentials     analysis.Credentials
 	Queue           tasks.Enqueuer
 	WorkflowQueue   tasks.WorkflowEnqueuer
+	WikiQueue       tasks.WikiEnqueuer
 	FeedQueue       tasks.FeedEnqueuer
 	ImportQueue     tasks.ImportEnqueuer
 	Events          analysis.EventPublisher
@@ -95,6 +96,7 @@ func (s Server) Router() *gin.Engine {
 	}
 	api.Use(s.authorizeDatasetRoute)
 	api.Use(s.guardWorkflowMutations)
+	s.registerWiki(api)
 	api.GET("/datasets/:id/workflows/current", s.currentWorkflow)
 	api.POST("/datasets/:id/workflows", s.createWorkflow)
 	api.POST("/datasets/:id/workflows/:workflowId/:action", s.controlWorkflow)
