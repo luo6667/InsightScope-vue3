@@ -52,6 +52,24 @@ const router = createRouter({
       meta: { title: '归类评估' },
     },
     {
+      path: '/wiki',
+      name: 'wiki',
+      component: () => import('@/views/WikiListView.vue'),
+      meta: { title: '知识 Wiki' },
+    },
+    {
+      path: '/wiki/:slug',
+      name: 'wiki-detail',
+      component: () => import('@/views/WikiDetailView.vue'),
+      meta: { title: '知识 Wiki' },
+    },
+    {
+      path: '/wiki/review/:id',
+      name: 'wiki-review',
+      component: () => import('@/views/WikiReviewView.vue'),
+      meta: { title: '审核 Wiki' },
+    },
+    {
       path: '/dashboard',
       name: 'dashboard',
       component: () => import('@/views/DashboardView.vue'),

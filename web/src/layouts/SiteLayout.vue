@@ -11,6 +11,7 @@
  */
 import {
   Bell,
+  BookOpen,
   BrainCircuit,
   CheckCheck,
   Database,
@@ -45,10 +46,11 @@ interface NavItem {
   mobile?: boolean
 }
 
-// 前四项属于「数据」分组（SiteLayout 里 nav.slice(0, 4)），其余归「洞察」；
+// 前五项属于「数据」分组，其余归「洞察」。
 // 评论浏览紧跟「导入数据」，同属数据链路（导入 → 浏览/检索 → 监控）。
 const nav: NavItem[] = [
   { to: '/problems', label: '问题处理', icon: Layers3, mobile: true },
+  { to: '/wiki', label: '知识 Wiki', icon: BookOpen, mobile: true },
   { to: '/datasets', label: '数据集', icon: Database, mobile: true },
   { to: '/import', label: '导入数据', icon: Upload },
   { to: '/comments', label: '评论浏览', icon: MessageSquare },
@@ -82,12 +84,12 @@ const logout = async () => {
 }
 
 const mobileNav = computed(() => nav.filter((n) => n.mobile))
-const insightNav = nav.slice(4)
+const insightNav = nav.slice(5)
 const canAccessQuality = computed(() => route.matched.length > 0 && (currentUser.value?.role === 'admin' || (datasets.value?.some(dataset => dataset.permissions?.includes('view') && dataset.permissions?.includes('manage_problems')) ?? false)))
 const qualityHref = computed(() => typeof route.query.dataset === 'string' ? `/quality?dataset=${encodeURIComponent(route.query.dataset)}` : '/quality')
 const dataNav = computed(() =>
   nav
-    .slice(0, 4)
+    .slice(0, 5)
     .filter(
       (item) =>
         item.to !== '/import' ||
@@ -95,7 +97,7 @@ const dataNav = computed(() =>
         datasets.value?.some((dataset) => dataset.permissions?.includes('append_import')),
     ),
 )
-const isActive = (to: string) => route.path === to
+const isActive = (to: string) => route.path === to || (to === '/wiki' && route.path.startsWith('/wiki/'))
 </script>
 
 <template>
@@ -217,17 +219,17 @@ const isActive = (to: string) => route.path === to
           v-for="item in mobileNav"
           :key="item.to"
           :to="item.to"
-          class="flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px]"
+          class="flex flex-col items-center gap-0.5 whitespace-nowrap rounded-lg px-1.5 py-1 text-[10px] min-[390px]:px-3"
           :class="isActive(item.to) ? 'text-accent-600 dark:text-accent-400' : 'text-ink-400'"
         >
           <component :is="item.icon" :size="18" :stroke-width="2" />
           {{ item.label }}
         </RouterLink>
-        <RouterLink v-if="canAccessQuality" :to="qualityHref" class="flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px]" :class="isActive('/quality') ? 'text-accent-600 dark:text-accent-400' : 'text-ink-400'">
+        <RouterLink v-if="canAccessQuality" :to="qualityHref" class="flex flex-col items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] min-[390px]:px-3" :class="isActive('/quality') ? 'text-accent-600 dark:text-accent-400' : 'text-ink-400'">
           <CheckCheck :size="18" :stroke-width="2" />质检
         </RouterLink>
         <button
-          class="flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px] text-ink-400"
+          class="flex flex-col items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] text-ink-400 min-[390px]:px-3"
           @click="toggleTheme"
         >
           <Sun v-if="theme === 'dark'" :size="18" />

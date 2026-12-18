@@ -1,0 +1,271 @@
+import { expect, type Page, test } from '@playwright/test'
+
+import type { WikiFields, WikiPage } from '../src/api/wiki'
+
+const user = { id: '1', username: 'test', displayName: '审核员', role: 'admin', active: true }
+const note = '回退逻辑未覆盖登录态。修复版本 2.1.0'
+const now = '2026-12-18T08:00:00Z'
+const title = '登录页闪退'
+const markdown = (fields: WikiFields) =>
+  `# ${fields.title}\n\n## 症状\n\n${fields.symptoms || '待补充'}\n\n## 根因\n\n${fields.root_cause || '待补充'}\n\n## 标准回复\n\n${fields.standard_reply || '待补充'}\n`
+
+async function fixture(page: Page, initial: 'pending' | 'resolved' = 'pending', failOnce = false) {
+  const problem = {
+    id: '11',
+    datasetId: '7',
+    title,
+    kind: 'problem',
+    status: initial as string,
+    priority: 'medium',
+    note: '',
+    commentCount: 0,
+    assigneeId: null,
+    dueAt: null,
+    effectiveAt: null,
+    recurrenceAt: null,
+    recurrenceCommentId: null,
+  }
+  let wiki: WikiPage | null = null
+  let polls = 0
+  let generates = 0
+  let writes = 0
+  let links: { id: string; to_page_id: string; slug: string; title: string; link_type: string }[] =
+    []
+  const other = {
+    id: '3',
+    to_page_id: '22',
+    title: '登录状态循环失效',
+    slug: 'login-loop',
+    link_type: 'same_version',
+  }
+  await page.route('**/socket.io/**', (route) => route.abort())
+  await page.routeWebSocket('**/socket.io/**', (socket) => socket.close())
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'insight-ai-settings:1',
+      JSON.stringify({
+        baseUrl: 'https://example.com/v1',
+        apiKey: 'test-key',
+        model: 'mock',
+        temperature: 0.2,
+      }),
+    ),
+  )
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    const path = url.pathname
+    if (!path.startsWith('/api/')) return route.continue()
+    const method = route.request().method()
+    const send = (json: unknown) => route.fulfill({ json })
+    if (path === '/api/auth/status') return send({ user, csrfToken: 'test' })
+    if (path === '/api/users') return send({ users: [user] })
+    if (path === '/api/datasets')
+      return send({
+        datasets: [{ id: '7', name: '合成测试集', permissions: ['view', 'manage_problems'] }],
+      })
+    if (path.endsWith('/workflows/current')) return send({ job: null })
+    if (path.endsWith('/problems/unassigned')) return send({ comments: [], total: 0, page: 1 })
+    if (path.endsWith('/problems')) return send({ problems: [problem] })
+    if (path.endsWith('/problems/11')) {
+      if (method === 'PATCH') {
+        writes++
+        Object.assign(problem, route.request().postDataJSON())
+      }
+      return send({ problem, comments: [], events: [], page: 1 })
+    }
+    if (path === '/api/wiki/pages/by-card/11') return send({ page: wiki })
+    if (path === '/api/wiki/generate') {
+      expect(problem.status).toBe('resolved')
+      expect(route.request().postDataJSON().problem_card_id).toBe('11')
+      generates++
+      polls = 0
+      wiki = {
+        id: '21',
+        dataset_id: '7',
+        problem_card_id: '11',
+        slug: 'card-11',
+        title,
+        status: 'draft',
+        generation_status: 'generating',
+        generation_error: '',
+        symptoms: '',
+        impact: '',
+        root_cause: problem.note,
+        workaround: '',
+        resolution: '',
+        standard_reply: '',
+        tags: ['闪退'],
+        module: '登录',
+        introduced_version: '',
+        fixed_version: '2.1.0',
+        content_md: '',
+        feedback_count: 4,
+        negative_rate_peak: null,
+        first_seen_at: now,
+        resolved_at: now,
+        published_at: null,
+        updated_at: now,
+        recurrence_count: 10,
+      }
+      return send({ id: wiki.id, slug: wiki.slug, status: 'generating' })
+    }
+    if (path === '/api/wiki/pages/id/21') {
+      if (wiki?.generation_status === 'generating' && ++polls >= 2) {
+        wiki.generation_status = failOnce && generates === 1 ? 'failed' : 'ready'
+        wiki.generation_error =
+          wiki.generation_status === 'failed' ? '模型请求失败，可重试或手动填写' : ''
+        if (wiki.generation_status === 'ready') wiki.symptoms = '用户反馈进入登录页后闪退'
+        wiki.content_md = markdown(wiki)
+      }
+      return send({ page: wiki, links, timeline: [], canManage: true })
+    }
+    if (path === '/api/wiki/pages/21/preview')
+      return send({ content_md: markdown(route.request().postDataJSON()) })
+    if (path === '/api/wiki/pages/21' && method === 'PUT' && wiki) {
+      Object.assign(wiki, route.request().postDataJSON())
+      wiki.content_md = markdown(wiki)
+      return send({ page: wiki })
+    }
+    if (path === '/api/wiki/pages/21/publish' && wiki) {
+      wiki.status = 'published'
+      wiki.published_at = now
+      return send({ page: wiki })
+    }
+    if (path === '/api/wiki/pages/21/suggest-links')
+      return send({ links: links.length ? [] : [other] })
+    if (path === '/api/wiki/pages/21/links') {
+      expect(route.request().postDataJSON().to_page_id).toBe('22')
+      links = [other]
+      return send({ link: other })
+    }
+    if (path === '/api/wiki/pages') {
+      const status = url.searchParams.get('status') ?? 'published'
+      const keyword = url.searchParams.get('keyword') ?? ''
+      const tag = url.searchParams.get('tag') ?? ''
+      const rows =
+        wiki &&
+        wiki.status === status &&
+        wiki.title.includes(keyword) &&
+        (!tag || wiki.tags.includes(tag))
+          ? [wiki]
+          : []
+      return send({
+        pages: rows,
+        total: rows.length,
+        page: 1,
+        pageSize: 20,
+        draftCount: wiki?.status === 'draft' ? 1 : 0,
+      })
+    }
+    if (path === '/api/wiki/pages/card-11') {
+      return send({
+        page: wiki,
+        links,
+        canManage: true,
+        timeline: [
+          { id: '1', event_type: 'recurrence', note: '新增疑似复发反馈 +1', created_at: now },
+        ],
+      })
+    }
+    if (path === '/api/wiki/pages/login-loop' && wiki) {
+      return send({
+        page: {
+          ...wiki,
+          id: '22',
+          slug: other.slug,
+          title: other.title,
+          recurrence_count: 0,
+          content_md: markdown({ ...wiki, title: other.title }),
+        },
+        links: [],
+        canManage: false,
+        timeline: [],
+      })
+    }
+    return send({})
+  })
+  return {
+    get generates() {
+      return generates
+    },
+    get writes() {
+      return writes
+    },
+  }
+}
+
+async function closeProblem(page: Page) {
+  await page.goto('/problems?dataset=7&problem=11')
+  await page.getByRole('combobox', { name: '状态', exact: true }).selectOption('resolved')
+  await page.getByPlaceholder('记录处理依据或下一步动作；忽略时须说明原因').fill(note)
+  await page.getByRole('button', { name: '保存处理记录' }).click()
+  await expect(page.getByRole('dialog', { name: '生成 Wiki 草稿？' })).toBeVisible()
+}
+
+for (const width of [1280, 390]) {
+  test(`close, review, publish, search and link a Wiki page at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    const state = await fixture(page)
+    await closeProblem(page)
+    await page.getByRole('button', { name: '生成草稿', exact: true }).click()
+    await expect(page).toHaveURL(/\/wiki\/review\/21$/)
+    await expect(page.getByText('正在生成草稿，完成后将自动刷新。')).toBeVisible()
+    await expect(page.getByLabel('症状', { exact: true })).toHaveValue('用户反馈进入登录页后闪退')
+    await expect(page.getByLabel(/^根因/)).toHaveValue(note)
+    await page.getByLabel('标题', { exact: true }).fill('登录异常处理指南')
+    await page.getByLabel('标准回复', { exact: true }).fill('建议重新登录后检查当前提示。')
+    const preview = page.getByLabel('Wiki 实时预览')
+    await expect(preview.getByText('建议重新登录后检查当前提示。', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '发布知识页' })).toBeDisabled()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath(`wiki-review-${width}.png`), fullPage: true })
+    await page.getByRole('button', { name: '保存修改' }).click()
+    await expect(page.getByRole('button', { name: '发布知识页' })).toBeEnabled()
+    await page.getByRole('button', { name: '发布知识页' }).click()
+    await expect(page).toHaveURL(/\/wiki\/card-11$/)
+    await expect(page.getByText(/疑似复发 · 已记录 10 条反馈/)).toBeVisible()
+    await expect(page.getByRole('link', { name: '查看来源问题卡片' })).toHaveAttribute(
+      'href',
+      /problem=11/,
+    )
+    await page.getByRole('button', { name: '添加关联', exact: true }).click()
+    const related = page.getByRole('link', { name: '登录状态循环失效', exact: true })
+    await expect(related).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath(`wiki-detail-${width}.png`), fullPage: true })
+    await related.click()
+    await expect(page).toHaveURL(/\/wiki\/login-loop$/)
+    await page.getByRole('link', { name: '返回知识 Wiki' }).click()
+    await page.getByLabel('搜索 Wiki').fill('处理指南')
+    await page.getByLabel('标签', { exact: true }).fill('闪退')
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(page.getByRole('link', { name: '登录异常处理指南' })).toBeVisible()
+    const nav = page.getByRole('navigation', { name: width < 1024 ? '移动导航' : '主导航' })
+    await expect(nav.getByRole('link', { name: '知识 Wiki' })).toBeVisible()
+    expect(state.generates).toBe(1)
+    expect(state.writes).toBe(1)
+  })
+}
+
+test('declining Wiki generation keeps the card resolved', async ({ page }) => {
+  const state = await fixture(page)
+  await closeProblem(page)
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue('resolved')
+  await expect(page.getByRole('button', { name: '生成 Wiki 草稿', exact: true })).toBeVisible()
+  expect(state.generates).toBe(0)
+  expect(state.writes).toBe(1)
+})
+
+test('a failed Wiki task leaves an editable draft and can be retried', async ({ page }) => {
+  const state = await fixture(page, 'resolved', true)
+  await page.goto('/problems?dataset=7&problem=11')
+  await page.getByRole('button', { name: '生成 Wiki 草稿', exact: true }).click()
+  await expect(page.getByText('模型请求失败，可重试或手动填写')).toBeVisible()
+  await expect(page.getByLabel('症状', { exact: true })).toBeEditable()
+  await page.getByRole('button', { name: '重试生成' }).click()
+  await expect(page.getByLabel('症状', { exact: true })).toHaveValue('用户反馈进入登录页后闪退')
+  expect(state.generates).toBe(2)
+  expect(state.writes).toBe(0)
+})

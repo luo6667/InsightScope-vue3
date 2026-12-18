@@ -294,16 +294,20 @@ export function useProblems(
   }
 
   async function saveCard(payload: ProblemUpdatePayload) {
-    if (!selectedId.value) return
+    if (!selectedId.value) return false
+    let saved = false
     await act(
-      () =>
-        updateProblem(datasetId.value, selectedId.value, {
+      async () => {
+        await updateProblem(datasetId.value, selectedId.value, {
           ...payload,
           dueAt: payload.dueAt ? new Date(payload.dueAt).toISOString() : null,
           effectiveAt: payload.effectiveAt ? new Date(payload.effectiveAt).toISOString() : undefined,
-        }),
+        })
+        saved = true
+      },
       '处理记录已保存',
     )
+    return saved
   }
 
   async function dismissRecurrence(note: string) {

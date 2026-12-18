@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { ChevronRight, Layers3, Plus } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
+import { getWikiForCard } from '@/api/wiki'
+import ConfirmationDialog from '@/components/ConfirmationDialog.vue'
 import DatasetPicker from '@/components/DatasetPicker.vue'
 import ProblemAiAssist from '@/components/problems/ProblemAiAssist.vue'
 import ProblemAlertCard from '@/components/problems/ProblemAlertCard.vue'
 import ProblemCardList from '@/components/problems/ProblemCardList.vue'
 import ProblemCommentPanel from '@/components/problems/ProblemCommentPanel.vue'
 import ProblemDetailPanel from '@/components/problems/ProblemDetailPanel.vue'
+import ProblemWikiPanel from '@/components/problems/ProblemWikiPanel.vue'
+import type { ProblemUpdatePayload } from '@/components/problems/types'
 import { Button, Card, EmptyState, Input, PageHeader } from '@/components/ui'
 import WorkflowPanel from '@/components/WorkflowPanel.vue'
 import { useCurrentDataset } from '@/composables/useCurrentDataset'
@@ -23,6 +27,8 @@ const showAuxiliary = ref(false)
 const aiAssistBusy = ref(false)
 const aiAssistRef = ref<InstanceType<typeof ProblemAiAssist> | null>(null)
 const cardListRef = ref<InstanceType<typeof ProblemCardList> | null>(null)
+const wikiPanelRef = ref<InstanceType<typeof ProblemWikiPanel> | null>(null)
+const wikiConfirmation = ref('')
 const commentPanelRef = ref<InstanceType<typeof ProblemCommentPanel> | null>(null)
 
 const canHandle = computed(
@@ -73,6 +79,29 @@ const {
   selectCard,
   handleMerged,
 } = useProblems(datasetId, workflowActive, commentPanelRef)
+
+let active = true
+onBeforeUnmount(() => { active = false })
+watch([datasetId, selectedId, canHandle], () => { wikiConfirmation.value = '' })
+
+async function saveProblem(payload: ProblemUpdatePayload) {
+  const id = selectedId.value
+  const dataset = datasetId.value
+  const closed = payload.status === 'resolved' && detail.value?.problem.status !== 'resolved'
+  if (!await saveCard(payload) || !closed || !id || !canHandle.value) return
+  try {
+    const { page } = await getWikiForCard(id)
+    if (active && page === null && selectedId.value === id && datasetId.value === dataset) wikiConfirmation.value = id
+  } catch {
+    // The card is already saved. Wiki remains independently available in its panel.
+  }
+}
+
+function confirmWiki() {
+  const id = wikiConfirmation.value
+  wikiConfirmation.value = ''
+  if (selectedId.value === id) void wikiPanelRef.value?.generate()
+}
 
 watch(
   [datasetId, datasets, canHandle, isSynthetic, workflowActive, alertContext, error],
@@ -209,8 +238,17 @@ watch(
               :can-handle="canHandle"
               :workflow-active="workflowActive"
               :interaction-busy="interactionBusy"
-              @save="saveCard"
+              @save="saveProblem"
               @dismiss-recurrence="dismissRecurrence"
+            />
+            <ProblemWikiPanel
+              v-if="detail && category === 'problem' && detail.problem.id === selectedId"
+              :key="selectedId"
+              ref="wikiPanelRef"
+              :card-id="selectedId"
+              :resolved="detail.problem.status === 'resolved'"
+              :can-handle="canHandle"
+              :disabled="interactionBusy || workflowActive"
             />
             <ProblemCommentPanel
               ref="commentPanelRef"
@@ -236,6 +274,14 @@ watch(
           </Card>
         </div>
       </div>
+      <ConfirmationDialog
+        v-if="wikiConfirmation"
+        title="生成 Wiki 草稿？"
+        message="问题已保存为已解决。确认后，模型将根据处理记录和代表反馈生成草稿，由你审核后发布。"
+        confirm-label="生成草稿"
+        :on-confirm="confirmWiki"
+        :on-cancel="() => { wikiConfirmation = '' }"
+      />
     </template>
   </div>
 </template>
