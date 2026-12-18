@@ -1,0 +1,1 @@
+ALTER TABLE problem_cards ADD COLUMN groupKey VARCHAR(200) NOT NULL DEFAULT '' AFTER title;

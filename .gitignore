@@ -1,10 +1,17 @@
 # 依赖
 node_modules/
+web/.npm-cache/
+web/test-results/
+web/playwright-report/
 
 # 构建产物
 dist/
 .next/
 *.tsbuildinfo
+
+# unplugin 自动生成的类型声明
+web/src/types/auto-imports.d.ts
+web/src/types/components.d.ts
 
 # 环境变量（含密钥，不入库）
 .env
@@ -18,6 +25,13 @@ Thumbs.db
 # 日志
 *.log
 npm-debug.log*
+
+# 本地数据库备份（可能包含用户数据）
+.backups/
+InsightScope-vue3/
+
+# Local Go runtime binaries, logs, PID files, and encryption key
+go-backend/.local/
 
 # 编辑器
 .vscode/

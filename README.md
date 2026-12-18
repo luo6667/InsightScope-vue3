@@ -2,16 +2,17 @@
 
 # 📡 舆情雷达 InsightScope
 
-**AI 用户评论分析与舆情监控平台**
+**用户反馈分析与问题处置平台**
 
-把散落的用户评论，变成一条「**采集 → 分析 → 监控 → 告警 → 报告**」的完整舆情处置链路。
+把多批用户评论变成可追溯的「**导入 → 归类 → 处置 → 报告**」工作链。
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
-[![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org)
+[![Vue](https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white)](https://vuejs.org)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
-[![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)](https://expressjs.com)
-[![MySQL](https://img.shields.io/badge/MySQL-Sequelize-4479A1?logo=mysql&logoColor=white)](https://sequelize.org)
+[![Go](https://img.shields.io/badge/Go-Gin-00ADD8?logo=go&logoColor=white)](https://go.dev)
+[![MySQL](https://img.shields.io/badge/MySQL-GORM-4479A1?logo=mysql&logoColor=white)](https://gorm.io)
+[![Redis](https://img.shields.io/badge/Redis-Asynq-DC382D?logo=redis&logoColor=white)](https://redis.io)
 [![Socket.io](https://img.shields.io/badge/Socket.io-实时-010101?logo=socket.io&logoColor=white)](https://socket.io)
 [![ECharts](https://img.shields.io/badge/ECharts-5-AA344D?logo=apacheecharts&logoColor=white)](https://echarts.apache.org)
 
@@ -21,88 +22,119 @@
 
 ## 💡 这是什么？
 
-InsightScope 是一个前端为主的 AI 全栈项目，帮助产品 / 运营 / 公关团队**把用户评论变成可执行的舆情判断**：
+InsightScope 面向需要持续处理用户反馈的产品团队。可以把不同日期的 CSV 评论追加到同一个产品，按来源 ID 或内容去重，自动整理相似问题，再由人核对、调整分类并记录处理进度。问题报告保存生成时的指标和原始评论引用。
 
-- 📥 **采集**：一键导入 3 个内置舆情场景（App 更新 / 新品发布 / 公关危机，1300+ 条真实格式评论），也支持粘贴导入
-- 🧠 **分析**：调用 OpenAI 兼容接口（OpenAI / DeepSeek 均可）对评论做批量情感 / 主题 / 关键词分析
-- 📊 **监控**：可视化大盘实时呈现情感分布、趋势、热门主题与关键词词云
-- 🚨 **告警**：负面率异常自动触发告警，支持规则配置与确认流转
-- 📝 **报告**：一键生成 AI 舆情周报（流式输出），导出 Markdown
+- 📥 **持续导入**：保留来源 ID、原文链接和评论时间；每批显示新增、重复跳过、无效行及错误原因。
+- 🗂 **问题卡片**：按主题、关键词规则和文本相似度整理候选问题；可手动移入或移出评论。
+- ✅ **多人处置**：个人账号、负责人、截止时间、逾期提示和带操作者的历史记录。
+- 📊 **质量与复发**：人工标注归类样本，展示准确率和漏归类；解决后新反馈可触发疑似复发。
+- 📝 **证据闭环**：告警直达触发评论与关联问题；处理报告记录指标快照，并链接评论和外部原文。
+- 🧠 **可选 AI**：配置模型后，可一键分析并归类评论、生成报告，也可先审核 AI 整理建议，或在问题详情生成研判草稿。规则归类和固定格式处理报告仍可独立使用。
 
-内置数据**已预标注，无需 API key 即可完整体验**；配合实时模拟器，能直观看到"评论流入 → 负面激增 → 告警弹出"的全过程。
+原有 3 个预标注场景在界面中标为“演示数据”。另提供明确标为“合成演示数据”的 1500 条售后案例；真实中文评论案例需按数据来源说明自行下载。
+
+真实数据可在 `go-backend` 目录运行 `python scripts/prepare_public_case.py` 生成 `.local/public-case-sample.csv`，再通过「导入数据」映射字段并异步导入。默认样本混合多个商品，适合验证导入与人工质检流程；展示单商品问题处理时请使用自己的单商品 CSV，或按 [后端说明](go-backend/README.md) 准备单商品样本。
+
+## 反馈处理流程
+
+1. 管理员创建个人账号。在「导入数据」上传 CSV，映射字段并预检；推荐同时提供稳定的来源 ID、原文链接和评论时间。确认后异步导入，最多 5 万行。
+2. 查看批次记录中的新增、重复和无效行。相同来源 ID 的评论不会重复入库；没有来源 ID 时按内容、作者和平台去重。
+3. 在「问题处理」核对自动整理的卡片，把误归类的评论移出，或新建卡片手动归类；分配负责人、截止时间和处理备注。实际修复生效后由处理人填写生效时间。
+4. 在「归类评估」抽样人工标注，查看准确率、漏归类率和误判。“已解决”为人工处理状态，不代表已验证修复效果。仅标记解决后新入库、实际发生在修复生效后且关联到该问题的负面评论触发待核查提醒；人工决定重新处理或填写依据排除。
+5. 从告警进入触发评论与对应问题；在「舆情报告」生成不依赖 AI 的问题处理报告，打开历史报告查看生成时的指标和引用。
+
+### 三个 AI 入口怎么用
+
+| 入口 | 适合什么时候用 | 结果 |
+|---|---|---|
+| 一键自动分析 | 想一次处理一批未归类评论 | 分析情感、主题与关键词，自动写入可判定的归类，保存带原文依据和失败统计的报告。 |
+| AI 整理 | 想先核对建议再改数据 | 提供当前页的归类和类型合并建议，可分别确认。 |
+| 归类评估 | 想知道模型这一轮在哪里判断错了 | 人工核对原始判断，查看已核对样本正确率、未核对项和失败情况。 |
+
+选中有评论的问题后，可生成「AI 研判草稿」，核对引用、修改建议，再追加到处理备注并手动保存。查看[售后案例演示路线和真实样本核对步骤](go-backend/demo-data/after-sales/README.md)。
 
 ## ✨ 特性
 
-- 🎬 **实时模拟器** — 按时间轴重放评论（1x–20x 加速），流入动画 + 告警实时弹窗
+- 📥 **CSV 批次导入** — 同一产品持续追加、跨批去重、来源字段和逐行错误记录
+- 🗂 **问题处理** — 自动候选分组、人工调整、状态与优先级、备注历史
+- 🔗 **告警与报告证据** — 告警定位触发评论，报告保存评论引用和外部原文链接
+- 📌 **报告快照** — 指标与评论引用持久化；旧 AI 周报历史也保存到 MySQL，首次打开时迁入浏览器旧记录
+- 🎬 **评论重放** — 按账号独立播放、暂停、继续与重播；切页和刷新恢复本轮统计，模拟告警不影响正式告警
 - ⚙️ **批量分析队列** — 并发限流、断点续跑、失败重试，WebSocket 实时推送进度，可暂停 / 恢复 / 取消
-- 🚨 **智能告警** — 负面率阈值 / 评论量 / 敏感关键词规则 + 滑动窗口 **Z-score 异常检测** + 60s 冷却防抖
+- 🚨 **智能告警** — 负面率阈值 / 评论量（最近 N 分钟新增条数 ≥ 阈值，窗口 1~1440 分钟可配）/ 敏感关键词规则 + 滑动窗口 **Z-score 异常检测** + 60s 冷却防抖
 - 🖥 **可视化大盘** — 情感环形图 · 按天趋势 · 热门主题 · 关键词云四图联动
-- 📝 **AI 周报** — 五段式结构流式生成，一键导出 Markdown
-- 🔒 **安全设计** — API key 只存浏览器、仅内存不落库；可选 `ACCESS_TOKEN` 访问口令保护全部接口
-- 🧩 **零门槛演示** — 内置 3 个预标注场景，免 key 开箱即用
-
-## 🖼 界面预览
-
-> 💡 把你的截图放到 `docs/screenshots/`，替换下面两行即可。
-
-![监控台](docs/screenshots/dashboard.png)
-
-![舆情报告](docs/screenshots/report.png)
+- 📝 **AI 周报** — 五段式结构流式生成，服务端保存历史并可导出 Markdown
+- 🔒 **安全设计** — 个人账号使用服务端会话；用户自行填写 AI API Key 与模型，未完成分析任务的密钥经服务端加密暂存 MySQL，任务结束即删除
+- 🧩 **兼容旧功能** — 内置 3 个演示数据场景和原有监控、告警、分析接口保留
 
 ## 🛠 技术栈
 
 | 层 | 技术 |
 |---|---|
-| 前端 | Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Zustand · TanStack Query · ECharts（词云）· framer-motion · socket.io-client |
-| 后端 | Express · Sequelize (MySQL) · socket.io · axios |
+| 前端 | Vue 3 (Composition API) · Vite · TypeScript · Tailwind CSS 4 · Pinia · TanStack Vue Query · Element Plus · ECharts（词云）· motion-v · socket.io-client |
+| 后端 | Go · Gin · GORM · MySQL · Redis · Asynq · Socket.IO |
 | AI | OpenAI 兼容 `/chat/completions`（OpenAI / DeepSeek）· SSE 流式输出 |
 
 ## 🚀 快速开始
 
-> 依赖：Node 18+ 与本地 MySQL（启动时自动建库建表，默认 `root/1234@127.0.0.1:3306/plfx`）
+> 依赖：Go、Node.js（仅用于 Vue/Vite）、MySQL 和 Redis。Go 后端沿用现有 `plfx` 数据库；迁移前先备份数据库。详细配置见 [Go 后端运行说明](go-backend/README.md)。
 
-```bash
-# 1. 启动后端（http://localhost:5176）
-cd server
-npm install
-npm run dev
+```powershell
+# 在 go-backend 目录，启动 MySQL 和 Redis 后一键启动 Go 后端
+.\start.cmd
 
-# 2. 启动前端（http://localhost:3000，/api 由 rewrites 代理；socket.io 直连后端）
-cd web
+# 首次运行：在 go-backend 目录交互创建管理员
+go run ./cmd/create-admin
+
+# 在 web 目录运行：
 npm install
 npm run dev
 ```
 
-然后打开 `http://localhost:3000` → 导入一个内置场景 → 点「▶ 播放模拟」→ 看监控台"活"起来。
+后端启动脚本首次运行会生成并保存本地加密密钥，自动执行增量迁移并启动 API、Worker、Scheduler；停止时在 `go-backend` 目录运行 `.\stop.cmd`。详细说明见 [Go 后端运行说明](go-backend/README.md)。
+
+> 前端是纯 SPA（Vue 3 + Vite），`/api` 的转发只在开发期由 Vite 代理完成（见 `web/vite.config.ts` 的 `server.proxy`，
+> 目标地址取 `web/.env` 里的 `API_TARGET`，默认 `http://localhost:5176`）。
+
+打开 `http://localhost:3000` 并登录 →「导入数据」预检并上传 CSV →「问题处理」核对和记录处置 →「归类评估」人工标注 →「舆情报告」生成可追溯报告。问题处理流程无需 Docker 或 AI Key。
 
 ## 🚀 生产部署（nginx 反代）
 
-三个进程：Next.js（前端，默认 3000）、Express（API + socket.io，5176）、nginx（入口 80）。
+前端静态产物由 nginx 托管；Go API 提供 REST、Socket.IO 与 SSE；Worker 和 Scheduler 作为后台进程运行。MySQL、Redis 和加密主密钥是后端必需配置。
 
 ```bash
-# 1. 构建前端（生产 rewrites 已关闭，/api 不再由 Next 代理）
-cd web && npm run build && npm run start   # 或 output:'standalone' 容器化
+# 1. 构建前端（产物是纯静态文件，落在 web/dist/，交给 nginx 托管）
+cd web && npm run build
 
-# 2. 构建并启动后端（只提供 API + socket.io）
-cd server && npm run build && npm start
+# 2. 构建后端（在 go-backend 目录）
+go build -o insight-api ./cmd/api
+go build -o insight-worker ./cmd/worker
+go build -o insight-scheduler ./cmd/scheduler
 ```
 
-前端环境变量（构建时注入）：`NEXT_PUBLIC_API_BASE=/api`、`NEXT_PUBLIC_SOCKET_URL=`（同源走 nginx，留空）、
-访问控制 `NEXT_ACCESS_TOKEN`（与后端 `ACCESS_TOKEN` 同值，且需在构建阶段注入）。
+前端环境变量（构建时注入，写在 `web/.env`）：`VITE_API_BASE=/api`、`VITE_SOCKET_URL=`（同源走 nginx，留空）。
+访问控制由 Go 后端的个人会话负责，浏览器只持有 HttpOnly 会话 Cookie。
 
-nginx 示例（`/api/ai` 是 Next 的 route handler，必须精确转发到 Next；其余 API 与 socket 转 Express）：
+nginx 示例（前端静态文件 + API 和 Socket.IO 转发到 Go API）：
 
 ```nginx
 server {
   listen 80;
   server_name your-domain.com;
 
-  # Next.js 前端（页面、静态资源、/api/ai）
-  location /api/ai { proxy_pass http://127.0.0.1:3000; proxy_http_version 1.1; proxy_set_header Host $host; }
-  location /      { proxy_pass http://127.0.0.1:3000; proxy_http_version 1.1; proxy_set_header Host $host; }
+  # Vue 3 SPA 静态产物（history 路由需回退到 index.html）
+  root /var/www/insightscope;      # 指向 web/dist
+  index index.html;
+  location / { try_files $uri $uri/ /index.html; }
 
-  # Express API
-  location /api/  { proxy_pass http://127.0.0.1:5176; proxy_http_version 1.1; proxy_set_header Host $host; }
+  # Go API（含 /api/ai 的 SSE 流式转发）
+  location /api/ {
+    proxy_pass http://127.0.0.1:5176;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_buffering off;           # AI 分析 / 周报是流式输出，必须关闭缓冲
+    proxy_read_timeout 300s;
+  }
 
   # socket.io（WebSocket 需要 Upgrade 头）
   location /socket.io/ {
@@ -115,34 +147,31 @@ server {
 }
 ```
 
-> 后端 `ACCESS_TOKEN` 启用后，nginx 层之后仍有双重校验：`/api/*` 由 Express 的 `requireAccessToken` 校验；
-> 直达 Next 的 `/api/ai` 由 Next 的 `proxy.ts` 校验（`NEXT_ACCESS_TOKEN` 与后端同值）。
+> Go API 校验登录会话；前端登录页只负责交互，不承担权限判定。
 
 ## 🧭 三分钟演示
 
-1. **导入数据**：选「某 App 大版本更新」，自动进入监控台
-2. **看大盘**：情感分布 / 趋势 / 主题 / 词云四张图表
-3. **实时监控**：播放模拟，评论流入，负面激增触发告警横幅
-4. **告警中心**：确认告警、配置负面率规则
-5. **AI 分析**：填 key 跑批量分析（内置场景已预标注，可跳过）
-6. **生成周报**：一键生成 AI 舆情周报并导出 Markdown
+1. 在「导入数据」上传 CSV，创建产品反馈数据集。
+2. 再次上传到同一产品，查看跨批去重和无效行记录。
+3. 在「问题处理」核对归类，设置优先级、状态并留下处理备注。
+4. 生成处理报告，查看指标快照和可点击的原始评论引用。
+
+原有内置场景和模拟器仍可在「导入数据」「监控台」体验，界面明确标为演示数据。
 
 ## 📁 目录结构
 
 ```
-├── server/               # Express + socket.io + Sequelize(MySQL)
-│   └── src/
-│       ├── models.ts     # Dataset / Comment / AnalysisJob / Alert / AlertRule
-│       ├── routes/       # datasets / comments / analysis / alerts / simulate / feeds
-│       ├── services/     # 场景生成器 / Z-score 异常检测
-│       └── index.ts      # 入口（Express + socket.io + MySQL）
-└── web/                  # Next.js 16 (App Router) + React 19 + Tailwind 4
+├── go-backend/           # Gin API + GORM + MySQL + Redis/Asynq
+│   ├── cmd/              # api / worker / scheduler / migrate 入口
+│   └── internal/         # 业务接口、分析、告警、实时事件和迁移
+└── web/                  # Vue 3 + Vite + Tailwind CSS 4 单页应用
     └── src/
-        ├── app/          # App Router 路由（(site)/* 各页面 + api/ai 转发）
-        ├── views/        # 各页面组件（监控台 / 导入 / 报告 / 告警 / 分析 / 设置）
-        ├── components/   # 公共组件（ui / ECharts 封装 / dashboard 子组件等）
+        ├── router/       # vue-router 路由表
+        ├── layouts/      # SiteLayout（悬浮岛导航）/ IslandItem
+        ├── views/        # 各页面组件（问题处理 / 监控台 / 导入 / 报告 / 告警 / 分析 / 设置）
+        ├── components/   # 公共组件（ui 设计系统 / EChart 封装 / dashboard 子组件 / 弹窗）
+        ├── composables/  # useData（TanStack Vue Query）/ useDatasetSocket / useTheme 等
         ├── api/          # axios 封装与 API 层
-        ├── hooks/        # React Query / socket 等自定义 hooks
-        ├── lib/          # AI 流式调用 / echarts / 校验 / 工具
-        └── store/        # zustand 状态
+        ├── stores/       # Pinia 状态（workspace / AI 设置，localStorage 持久化）
+        └── lib/          # AI 流式调用 / echarts / 校验 / 工具
 ```

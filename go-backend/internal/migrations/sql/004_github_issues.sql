@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS github_issues (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  repositoryId BIGINT UNSIGNED NOT NULL,
+  externalId BIGINT UNSIGNED NOT NULL,
+  number INT NOT NULL,
+  commentId BIGINT UNSIGNED NULL,
+  title VARCHAR(500) NOT NULL,
+  body MEDIUMTEXT NOT NULL,
+  author VARCHAR(100) NOT NULL,
+  htmlUrl VARCHAR(500) NOT NULL,
+  githubState VARCHAR(30) NOT NULL,
+  labels JSON NULL,
+  issueType VARCHAR(20) NOT NULL DEFAULT 'other',
+  localStatus VARCHAR(20) NOT NULL DEFAULT 'pending',
+  priority VARCHAR(20) NOT NULL DEFAULT 'medium',
+  githubCreatedAt DATETIME(3) NOT NULL,
+  githubUpdatedAt DATETIME(3) NOT NULL,
+  syncedAt DATETIME(3) NOT NULL,
+  createdAt DATETIME(3) NOT NULL,
+  updatedAt DATETIME(3) NOT NULL,
+  UNIQUE KEY github_issue_external (repositoryId, externalId),
+  KEY github_issue_worklist (repositoryId, localStatus, priority, githubCreatedAt)
+) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

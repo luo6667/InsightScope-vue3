@@ -1,0 +1,15 @@
+CREATE TABLE IF NOT EXISTS evaluation_runs (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ datasetId VARCHAR(64) NOT NULL,
+ source VARCHAR(20) NOT NULL,
+ actorId BIGINT UNSIGNED NULL,
+ jobId BIGINT UNSIGNED NULL,
+ model VARCHAR(128) NOT NULL,
+ baseUrl VARCHAR(2048) NOT NULL,
+ temperature DOUBLE NOT NULL,
+ configHash CHAR(64) NOT NULL,
+ status VARCHAR(20) NOT NULL,
+ createdAt DATETIME(3) NOT NULL,
+ updatedAt DATETIME(3) NOT NULL,
+ KEY evaluation_dataset (datasetId, id)
+) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
