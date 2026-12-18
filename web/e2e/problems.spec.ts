@@ -94,6 +94,58 @@ for (const width of [1280, 390]) {
   })
 }
 
+for (const field of ['截止时间', '修复实际生效时间']) {
+  test(`invalid ${field} preserves problem edits and shows an inline error`, async ({ page }) => {
+    await page.getByRole('button', { name: /物流问题/ }).click()
+    await page.getByRole('combobox', { name: '状态', exact: true }).selectOption('resolved')
+    const note = page.getByPlaceholder('记录处理依据或下一步动作；忽略时须说明原因')
+    await note.fill('待核对处理时间')
+    const date = page.getByLabel(field)
+    await date.fill('10000-01-01T12:00')
+    await page.getByRole('button', { name: '保存处理记录' }).click()
+    await expect(page.getByText('Invalid time value', { exact: true })).toBeVisible()
+    await expect(note).toHaveValue('待核对处理时间')
+    await expect(date).toHaveValue('10000-01-01T12:00')
+  })
+}
+
+test('problem list adjusts when dataset permissions arrive late', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  let release = () => {}
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/datasets', async route => {
+    await pending
+    await route.fallback()
+  })
+  await page.reload()
+  const list = page.getByRole('region', { name: '问题卡片列表' })
+  await expect(list).toBeVisible()
+  const toolbar = page.getByRole('button', { name: '辅助操作' })
+  await expect(toolbar).toBeHidden()
+  // Finish the route's vertical entrance animation before releasing the delayed response.
+  await expect(page.locator('main > div')).toHaveCSS('opacity', '1')
+  release()
+  await expect(toolbar).toBeVisible()
+  await expect.poll(() => list.evaluate(element => {
+    const top = element.parentElement!.getBoundingClientRect().top
+    return element.clientHeight - Math.min(470, Math.floor(innerHeight - top - 16))
+  })).toBe(0)
+})
+
+test('AI dialog restores scrolling when the active dataset disappears', async ({ page }) => {
+  await page.evaluate(() => { document.body.style.overflow = 'auto' })
+  await page.getByRole('button', { name: 'AI 整理' }).click()
+  await expect(page.getByRole('dialog', { name: 'AI 整理' })).toBeVisible()
+  await expect(page.locator('body')).toHaveCSS('overflow', 'hidden')
+  await page.route('**/api/datasets', route => route.fulfill({ json: { datasets: [] } }))
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('offline'))
+    window.dispatchEvent(new Event('online'))
+  })
+  await expect(page.getByText('导入评论后可整理问题卡片')).toBeVisible()
+  await expect(page.locator('body')).toHaveCSS('overflow', 'auto')
+})
+
 test('processing history displays Chinese status and priority labels', async ({ page }) => {
   const detail = '待研判 → 已解决；优先级 中 → 高；实际生效 2026-08-07T06:25:00Z；备注 medium 保留原文'
   await page.route('**/api/datasets/7/problems/1**', route => route.fulfill({ json: { problem: cards[0], comments: [], events: [{ id: 1, kind: 'update', actorId: 1, createdAt: '2026-12-02T06:58:24Z', detail }], page: 1 } }))
