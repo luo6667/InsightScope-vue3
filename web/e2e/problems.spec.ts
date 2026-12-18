@@ -609,8 +609,105 @@ test('dashboard loads the deferred charts', async ({ page }) => {
   await page.goto('/dashboard?dataset=7')
   await expect(page.getByText('情感分布', { exact: true })).toBeVisible()
   await expect(page.getByText('评论趋势（按天）', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: '播放', exact: true })).toBeEnabled()
+  await expect(page.getByRole('region', { name: '评论重放' })).toHaveCount(0)
   console.log(`Dashboard mock: charts visible after ${Date.now() - start} ms`)
+})
+
+test('demo mode opts into replay and built-in scenarios across reloads', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const requests: string[] = []
+  const actions: string[] = []
+  const createdScenarios: string[] = []
+  await page.route('**/api/datasets/7/stats**', (route) =>
+    route.fulfill({ json: { total: 2, analyzed: 2, sentiment: { pos: 1, neu: 0, neg: 1 }, topics: [], keywords: [], trend: [] } }),
+  )
+  await page.route('**/api/datasets/7/comments**', (route) => route.fulfill({ json: { comments: [], total: 0, page: 1 } }))
+  await page.route('**/api/scenarios', (route) => {
+    requests.push('scenarios')
+    return route.fulfill({ json: { scenarios: [{ id: 'trial', name: '演示场景样本', description: '预标注样本', count: 2, days: 1 }] } })
+  })
+  await page.route('**/api/datasets', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    createdScenarios.push(route.request().postDataJSON().scenarioId)
+    return route.fulfill({ json: { id: '7', count: 2 } })
+  })
+  let replay = { generation: 'first', status: 'idle', revision: 0, speed: 5, total: 2, inflow: 0, windowCount: 0, windowAnalyzed: 0, windowNegRate: null, alertCount: 0, alerts: [], liveComments: [] }
+  await page.route('**/api/datasets/7/simulate**', (route) => {
+    if (route.request().method() === 'GET') {
+      requests.push('replay')
+    } else {
+      const action = new URL(route.request().url()).pathname.split('/').at(-1)!
+      actions.push(action)
+      replay = { ...replay, revision: replay.revision + 1 }
+      if (action === 'start') replay = { ...replay, status: 'playing', inflow: 1 }
+      if (action === 'pause') replay = { ...replay, status: 'paused' }
+      if (action === 'replay') replay = { ...replay, status: 'playing', generation: 'restarted', inflow: 0 }
+    }
+    return route.fulfill({ json: replay })
+  })
+
+  const replayPanel = page.getByRole('region', { name: '评论重放' })
+  const toggle = page.getByRole('switch', { name: '启用演示模式' })
+  await page.goto('/dashboard?dataset=7')
+  await expect(page.getByText('情感分布', { exact: true })).toBeVisible()
+  await expect(replayPanel).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('dashboard-default.png'), fullPage: true })
+  await page.goto('/import')
+  await expect(page.getByText('粘贴评论导入', { exact: true })).toBeVisible()
+  await expect(page.getByText('演示数据 · 内置舆情场景')).toHaveCount(0)
+  expect(requests).toEqual([])
+
+  await page.goto('/settings')
+  await expect(toggle).not.toBeChecked()
+  await toggle.press('Space')
+  await expect(toggle).toBeChecked()
+  await page.reload()
+  await expect(toggle).toBeChecked()
+  await expect(page.locator('main > div')).toHaveCSS('opacity', '1')
+  await page.screenshot({ path: testInfo.outputPath('demo-mode-settings.png'), fullPage: true })
+  await page.goto('/import')
+  await page.getByRole('button', { name: /演示场景样本/ }).click()
+  await expect(page).toHaveURL(/\/dashboard\?dataset=7$/)
+  expect(createdScenarios).toEqual(['trial'])
+  await replayPanel.getByRole('button', { name: '播放', exact: true }).click()
+  await replayPanel.getByRole('button', { name: '暂停', exact: true }).click()
+  await expect(replayPanel.getByText(/已暂停 · 1 \/ 2 条/)).toBeVisible()
+  await page.reload()
+  await expect(replayPanel.getByRole('button', { name: '继续', exact: true })).toBeEnabled()
+  await replayPanel.getByRole('button', { name: '重播', exact: true }).click()
+  const confirmation = page.getByRole('dialog', { name: '重新播放评论' })
+  await expect(confirmation).toBeVisible()
+  await confirmation.getByRole('button', { name: '确认重播' }).click()
+  await expect(replayPanel.getByText(/播放中 · 0 \/ 2 条/)).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('dashboard-demo-mode.png'), fullPage: true })
+  expect(actions).toEqual(['start', 'pause', 'replay'])
+  expect(requests).toContain('scenarios')
+  expect(requests).toContain('replay')
+
+  await page.goto('/settings')
+  await toggle.press('Space')
+  await page.reload()
+  await expect(toggle).not.toBeChecked()
+  const requestCount = requests.length
+  await page.goto('/dashboard?dataset=7')
+  await expect(page.getByText('情感分布', { exact: true })).toBeVisible()
+  await expect(replayPanel).toHaveCount(0)
+  await page.goto('/import')
+  await expect(page.getByText('粘贴评论导入', { exact: true })).toBeVisible()
+  await expect(page.getByText('演示数据 · 内置舆情场景')).toHaveCount(0)
+  expect(requests).toHaveLength(requestCount)
+})
+
+test('empty dashboard directs users to import and mentions scenarios only in demo mode', async ({ page }) => {
+  await page.route('**/api/datasets', (route) => route.fulfill({ json: { datasets: [] } }))
+  await page.goto('/dashboard')
+  await expect(page.getByText(/先导入一批真实反馈/)).toBeVisible()
+  await expect(page.getByText(/创建内置场景/)).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '导入数据', exact: true }).last()).toHaveAttribute('href', '/import')
+  await page.goto('/settings')
+  await page.getByRole('switch', { name: '启用演示模式' }).press('Space')
+  await page.goto('/dashboard')
+  await expect(page.getByText(/创建内置场景/)).toBeVisible()
 })
 
 test('settings remove the dictionary and dashboard explains saved AI keywords', async ({ page }) => {
@@ -632,6 +729,7 @@ test('settings remove the dictionary and dashboard explains saved AI keywords', 
 })
 
 test('members with dataset view permission can play, change speed, and pause replay', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('insight-demo-mode', 'true'))
   await page.route('**/api/auth/status', route => route.fulfill({ json: { user: { ...user, id: '2', role: 'member' }, csrfToken: 'test' } }))
   await page.route('**/api/datasets/7/stats**', route => route.fulfill({ json: { total: 2, analyzed: 2, sentiment: { pos: 1, neu: 0, neg: 1 }, topics: [], keywords: [], trend: [] } }))
   await page.route('**/api/datasets/7/comments**', route => route.fulfill({ json: { comments: [], total: 0, page: 1 } }))
@@ -658,6 +756,7 @@ test('members with dataset view permission can play, change speed, and pause rep
 })
 
 test('replay controls remain disabled without dataset view permission', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('insight-demo-mode', 'true'))
   await page.route('**/api/auth/status', route => route.fulfill({ json: { user: { ...user, id: '2', role: 'member' }, csrfToken: 'test' } }))
   await page.route('**/api/datasets', route => route.fulfill({ json: { datasets: [{ id: '7', name: '测试评论集', permissions: [] }] } }))
   await page.route('**/api/datasets/7/stats**', route => route.fulfill({ json: { total: 2, analyzed: 2, sentiment: { pos: 1, neu: 0, neg: 1 }, topics: [], keywords: [], trend: [] } }))

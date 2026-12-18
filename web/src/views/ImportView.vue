@@ -35,6 +35,7 @@ import ImportFieldsModal from '@/components/ImportFieldsModal.vue'
 import { Button, Card, Field, Input, PageHeader, Select, Textarea } from '@/components/ui'
 import { fieldCls } from '@/components/ui/field'
 import { useDatasets } from '@/composables/useData'
+import { useDemoMode } from '@/composables/useDemoMode'
 import { useImportForm } from '@/composables/useImportForm'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
 import { getCurrentUser } from '@/lib/auth'
@@ -45,9 +46,13 @@ import { feedImportSchema, firstError, pasteImportSchema } from '@/lib/validatio
 const invalidate = useInvalidateDataset()
 const router = useRouter()
 const isAdmin = getCurrentUser()?.role === 'admin'
-
-/** 内置场景列表（queryKey 与 React 版一致：['scenarios']） */
-const { data: scenarios } = useQuery({ queryKey: ['scenarios'], queryFn: listScenarios })
+const demoMode = useDemoMode()
+const showScenarios = computed(() => isAdmin && demoMode.value)
+const { data: scenarios } = useQuery({
+  queryKey: ['scenarios'],
+  queryFn: listScenarios,
+  enabled: showScenarios,
+})
 const { data: datasets } = useDatasets()
 
 const showFields = ref(false)
@@ -244,7 +249,11 @@ const closeFields = () => {
   <div class="mx-auto max-w-5xl px-6 py-8">
     <PageHeader
       title="导入数据"
-      desc="内置舆情场景已预标注（免 key 演示），或粘贴 / CSV / URL 定时抓取导入"
+      :desc="
+        showScenarios
+          ? '粘贴评论、上传 CSV、定时抓取，或体验预标注的内置场景'
+          : '粘贴评论、上传 CSV 或通过 URL 定时抓取反馈'
+      "
     >
       <template #extra>
         <Button variant="outline" size="sm" @click="showFields = true">
@@ -254,11 +263,11 @@ const closeFields = () => {
       </template>
     </PageHeader>
 
-    <h2 v-if="isAdmin" class="mt-8 flex items-center gap-2 text-sm font-medium text-ink-200">
+    <h2 v-if="showScenarios" class="mt-8 flex items-center gap-2 text-sm font-medium text-ink-200">
       <FileUp :size="15" class="text-accent-600 dark:text-accent-400" />
       演示数据 · 内置舆情场景
     </h2>
-    <div v-if="isAdmin" class="mt-3 grid gap-3 lg:grid-cols-2">
+    <div v-if="showScenarios" class="mt-3 grid gap-3 lg:grid-cols-2">
       <button
         v-for="(s, i) in scenarios ?? []"
         :key="s.id"

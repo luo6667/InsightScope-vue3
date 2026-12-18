@@ -9,15 +9,17 @@
  * - 校验结果 `parsed` / `errs` 在 React 里是每次渲染重算的普通变量，Vue 里改为 `computed`（随草稿自动重算）；
  * - `value` + `onChange` → `v-model`；文案、Tailwind class 与原 TSX 逐字一致。
  */
-import { KeyRound, ShieldCheck } from 'lucide-vue-next'
+import { FlaskConical, KeyRound, ShieldCheck } from 'lucide-vue-next'
 import { computed, reactive } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { Button, Card, CardHeader, Field, Input, PageHeader } from '@/components/ui'
+import { useDemoMode } from '@/composables/useDemoMode'
 import { aiSettingsSchema, fieldErrors } from '@/lib/validation'
 import { type AiConfig, useSettingsStore } from '@/stores/settings'
 
 const settings = useSettingsStore()
+const demoMode = useDemoMode()
 const draft = reactive<AiConfig>({
   baseUrl: settings.baseUrl,
   apiKey: settings.apiKey,
@@ -54,7 +56,33 @@ const setTemperature = (v: string | number | undefined) => {
 
 <template>
   <div class="mx-auto max-w-xl px-6 py-8">
-    <PageHeader title="设置" desc="AI 服务连接与模型配置" />
+    <PageHeader title="设置" desc="演示模式与 AI 服务配置" />
+
+    <Card id="demo-mode" class="mt-6">
+      <CardHeader title="演示模式">
+        <template #icon><FlaskConical :size="15" /></template>
+      </CardHeader>
+      <label class="flex cursor-pointer items-center justify-between gap-4 p-5">
+        <span class="min-w-0">
+          <span class="block text-sm font-medium text-ink-100">启用演示模式</span>
+          <span id="demo-mode-description" class="mt-1 block text-xs leading-5 text-ink-400">
+            在监控台显示评论重放。管理员也可在导入页创建内置场景。设置保存在当前浏览器。
+          </span>
+        </span>
+        <input
+          v-model="demoMode"
+          type="checkbox"
+          role="switch"
+          aria-label="启用演示模式"
+          aria-describedby="demo-mode-description"
+          class="peer sr-only"
+        />
+        <span
+          aria-hidden="true"
+          class="relative h-6 w-11 shrink-0 rounded-full border border-ink-600 bg-ink-800 transition-colors after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-ink-300 after:transition-transform peer-checked:border-accent-500 peer-checked:bg-accent-500 peer-checked:after:translate-x-5 peer-checked:after:bg-ink-950 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent-500"
+        />
+      </label>
+    </Card>
 
     <Card class="mt-6">
       <CardHeader title="AI 服务">

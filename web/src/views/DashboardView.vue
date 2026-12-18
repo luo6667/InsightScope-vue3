@@ -4,8 +4,7 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 
 import type { CommentRow } from '@/api/types'
 import CommentModal from '@/components/CommentModal.vue'
-import ConfirmationDialog from '@/components/ConfirmationDialog.vue'
-import LiveMonitor from '@/components/dashboard/LiveMonitor.vue'
+import DashboardReplay from '@/components/dashboard/DashboardReplay.vue'
 import {
   CHART_PALETTES,
   donutOption,
@@ -21,8 +20,8 @@ import DatasetPicker from '@/components/DatasetPicker.vue'
 import { EmptyState, PageHeader } from '@/components/ui'
 import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useComments, useDatasets, useDatasetStats } from '@/composables/useData'
+import { useDemoMode } from '@/composables/useDemoMode'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
-import { useReplay } from '@/composables/useReplay'
 import { useTheme } from '@/composables/useTheme'
 
 const ChartGrid = defineAsyncComponent({
@@ -45,6 +44,7 @@ const invalidate = useInvalidateDataset()
 // 当前主题（模块级单例）：图表的调色板依赖它，切换深浅色时自动重算
 const { theme } = useTheme()
 const { datasetId, setDatasetId } = useCurrentDataset()
+const demoMode = useDemoMode()
 
 const { data: datasets } = useDatasets()
 const { data: stats } = useDatasetStats(datasetId)
@@ -77,14 +77,6 @@ const canControlSimulation = computed(
       ?.find((dataset) => dataset.id === datasetId.value)
       ?.permissions?.includes('view') ?? false,
 )
-const replay = useReplay(datasetId, canControlSimulation)
-const {
-  state: replayState,
-  busy: replayBusy,
-  error: replayError,
-  loading: replayLoading,
-  pendingReplay,
-} = replay
 watch(datasetId, () => {
   topicFilter.value = null
   selectedComment.value = null
@@ -139,32 +131,25 @@ const handleSaved = () => {
     <div v-if="!datasetId" class="mt-8">
       <EmptyState
         title="选择数据集开始监控"
-        desc="从右上角选择一个数据集，或先到「导入数据」创建内置场景"
+        :desc="
+          demoMode
+            ? '从右上角选择数据集，或导入反馈、创建内置场景'
+            : '从右上角选择数据集，或先导入一批真实反馈'
+        "
       >
         <template #icon><Radar :size="28" :stroke-width="1.6" /></template>
+        <template #action>
+          <RouterLink class="text-sm text-accent-500 underline" to="/import">导入数据</RouterLink>
+        </template>
       </EmptyState>
     </div>
 
     <template v-if="datasetId && current">
       <OverviewStats :stats="stats" :current="current" />
-      <LiveMonitor
+      <DashboardReplay
+        v-if="demoMode"
+        :dataset-id="datasetId"
         :can-control="canControlSimulation"
-        :state="replayState"
-        :busy="replayBusy || replayLoading"
-        :error="replayError"
-        :on-action="(name) => replay.action(name)"
-        :on-replay="replay.replay"
-        :on-speed-change="(speed) => replay.action('speed', { speed })"
-        :on-dismiss-alert="(alertId) => replay.action('dismiss', { alertId })"
-        :on-refresh="() => replay.refresh()"
-      />
-      <ConfirmationDialog
-        v-if="pendingReplay"
-        title="重新播放评论"
-        message="将清零本轮已流入、负面率窗口和模拟告警，使用当前评论和分析结果从第一条重新播放。确定重播吗？"
-        confirm-label="确认重播"
-        :on-confirm="replay.confirmReplay"
-        :on-cancel="() => (pendingReplay = null)"
       />
       <ChartGrid
         :dataset-id="datasetId"
