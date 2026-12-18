@@ -95,7 +95,7 @@ function confirmAction() {
         <Button v-if="canRun && job.status === 'paused'" size="sm" :disabled="busy" @click="action('resume')">继续自动流程</Button>
         <Button v-if="canRun && active" size="sm" variant="danger" :disabled="busy" @click="action('stop')">停止自动流程</Button>
         <Button v-if="canRun && ['failed', 'stopped', 'partial'].includes(job.status)" size="sm" :disabled="busy || !!modelConfigError" @click="action('retry')">重试失败或未完成部分</Button>
-        <RouterLink v-if="job.reportId" :to="{ path: '/reports', query: { dataset: datasetId, report: String(job.reportId) } }" class="inline-flex h-8 items-center justify-center rounded-lg border border-ink-700 px-3 text-xs font-medium text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500">查看自动报告</RouterLink>
+        <RouterLink v-if="job.reportId" :to="{ name: 'reports', query: { tab: 'weekly', dataset: datasetId, report: String(job.reportId) } }" class="inline-flex h-8 items-center justify-center rounded-lg border border-ink-700 px-3 text-xs font-medium text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500">查看自动报告</RouterLink>
         <Button size="sm" variant="outline" @click="showItems = !showItems">{{ showItems ? '收起结果' : '查看逐条结果' }}</Button>
       </div>
       <div v-if="showItems" class="mt-3 max-h-80 overflow-y-auto text-xs">
