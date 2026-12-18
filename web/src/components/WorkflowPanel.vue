@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 
 import { get, post } from '@/api/client'
 import type { DatasetPermission } from '@/api/types'
+import AnalysisControls from '@/components/AnalysisControls.vue'
 import ConfirmationDialog from '@/components/ConfirmationDialog.vue'
 import { Button, Card } from '@/components/ui'
 import { useDatasets } from '@/composables/useData'
@@ -12,7 +13,7 @@ import { errMsg } from '@/lib/errors'
 import { analysisRunSchema, firstError } from '@/lib/validation'
 import { useSettingsStore } from '@/stores/settings'
 
-const props = defineProps<{ datasetId: string; hideConfigNotice?: boolean }>()
+const props = defineProps<{ datasetId: string }>()
 const settings = useSettingsStore()
 const modelValidation = computed(() => analysisRunSchema.safeParse(settings.$state))
 const modelConfigError = computed(() => modelValidation.value.success ? '' : firstError(modelValidation.value.error))
@@ -20,6 +21,7 @@ const client = useQueryClient()
 const { data: datasets } = useDatasets()
 const { data: job, active, refetch, error: queryError, isPending } = useWorkflow(() => props.datasetId)
 const permissions = computed(() => datasets.value?.find((row) => row.id === props.datasetId)?.permissions ?? [])
+const canAnalyze = computed(() => permissions.value.includes('run_analysis'))
 const required: DatasetPermission[] = ['view', 'run_analysis', 'manage_problems', 'generate_reports']
 const canRun = computed(() => required.every((permission) => permissions.value.includes(permission)))
 const busy = ref(false)
@@ -74,12 +76,12 @@ function confirmAction() {
 </script>
 
 <template>
-  <Card v-if="datasetId" id="workflow-task" class="my-4 p-4">
+  <Card v-if="datasetId" class="my-4 p-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div><h2 class="text-sm font-medium text-ink-100">一键 AI 自动分析</h2><p class="mt-1 text-xs text-ink-400">分析未归类评论 → 自动归类问题与好评 → 生成报告。当前任务范围固定，之后新增评论留到下次。</p></div>
       <Button v-if="canRun" size="sm" variant="primary" :disabled="busy || active || isPending || !!queryError || !!modelConfigError" @click="action('start')">一键自动分析</Button>
     </div>
-    <p v-if="canRun && !hideConfigNotice && modelConfigError" role="status" class="mt-3 text-sm text-amber-600 dark:text-amber-400">{{ modelConfigError }}。模型设置按账号保存在当前浏览器，历史任务和报告仍可查看。<RouterLink to="/settings" class="ml-1 underline">前往模型设置</RouterLink></p>
+    <p v-if="canAnalyze && modelConfigError" role="status" class="mt-3 text-sm text-amber-600 dark:text-amber-400">{{ modelConfigError }}。模型设置按账号保存在当前浏览器，历史任务和报告仍可查看。<RouterLink to="/settings" class="ml-1 underline">前往模型设置</RouterLink></p>
     <p v-if="error" role="alert" class="mt-3 text-sm text-red-400">{{ error }}</p>
     <p v-if="queryError" role="alert" class="mt-3 text-sm text-red-400">任务状态暂时无法获取，正在重试；请检查服务和数据库迁移。</p>
     <template v-if="job">
@@ -101,6 +103,12 @@ function confirmAction() {
         <div class="mt-2 flex items-center gap-2"><Button size="sm" :disabled="page <= 1" @click="page--">上一页</Button><span>第 {{ page }} 页</span><Button size="sm" :disabled="page * 20 >= (results?.total ?? 0)" @click="page++">下一页</Button></div>
       </div>
     </template>
+    <AnalysisControls
+      :dataset-id="datasetId"
+      :workflow-active="active"
+      :can-analyze="canAnalyze"
+      :model-config-error="modelConfigError"
+    />
   </Card>
   <ConfirmationDialog v-if="pendingAction" :title="pendingAction.name === 'start' ? '启动一键 AI 自动分析' : '停止自动分析'" :message="pendingAction.name === 'start' ? '将分析本次未归类评论，自动写入问题与好评并保存报告。\n运行期间相关修改将锁定；本次任务开始后新增的评论留到下次处理。' : '停止后保留已完成结果，不再生成本次最终报告。确认停止当前自动流程吗？'" :confirm-label="pendingAction.name === 'start' ? '确认启动' : '确认停止'" :danger="pendingAction.name === 'stop'" :on-confirm="confirmAction" :on-cancel="() => pendingAction = null" />
 </template>

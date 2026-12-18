@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { useResizeObserver } from '@vueuse/core'
 import { ChevronRight, Layers3, Plus } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 import { getWikiForCard } from '@/api/wiki'
 import ConfirmationDialog from '@/components/ConfirmationDialog.vue'
@@ -22,11 +24,13 @@ import { useWorkflow } from '@/composables/useWorkflow'
 const { datasetId, setDatasetId } = useCurrentDataset()
 const { data: datasets } = useDatasets()
 const { active: workflowActive } = useWorkflow(datasetId)
+const route = useRoute()
 
 const showAuxiliary = ref(false)
 const aiAssistBusy = ref(false)
 const aiAssistRef = ref<InstanceType<typeof ProblemAiAssist> | null>(null)
 const cardListRef = ref<InstanceType<typeof ProblemCardList> | null>(null)
+const workflowSection = ref<HTMLElement | null>(null)
 const wikiPanelRef = ref<InstanceType<typeof ProblemWikiPanel> | null>(null)
 const wikiConfirmation = ref('')
 const commentPanelRef = ref<InstanceType<typeof ProblemCommentPanel> | null>(null)
@@ -108,6 +112,10 @@ watch(
   () => cardListRef.value?.updateListPanelHeight(),
   { flush: 'post' },
 )
+useResizeObserver(workflowSection, () => cardListRef.value?.updateListPanelHeight())
+watch([() => route.hash, workflowSection], ([hash, section]) => {
+  if (hash === '#workflow-task') section?.scrollIntoView()
+}, { flush: 'post' })
 </script>
 
 <template>
@@ -133,13 +141,6 @@ watch(
       </template>
     </EmptyState>
     <template v-else>
-      <WorkflowPanel :dataset-id="datasetId" />
-      <RouterLink
-        v-if="workflowActive"
-        :to="{ path: '/analysis', query: { dataset: datasetId }, hash: '#workflow-task' }"
-        class="text-sm text-accent-500 underline"
-        >正在自动处理中 · 查看任务</RouterLink
-      >
       <div
         v-if="isSynthetic"
         class="mt-4 rounded-lg border border-amber-800/60 bg-amber-500/5 p-3 text-xs text-amber-300"
@@ -202,6 +203,9 @@ watch(
           </div>
         </div>
       </div>
+      <section id="workflow-task" ref="workflowSection" aria-label="分析任务" class="scroll-mt-4">
+        <WorkflowPanel :dataset-id="datasetId" />
+      </section>
       <ProblemAiAssist
         ref="aiAssistRef"
         :dataset-id="datasetId"

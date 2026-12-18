@@ -809,6 +809,59 @@ test('ongoing workflow controls remain usable without a locally saved key', asyn
   await expect(page.getByRole('button', { name: '继续自动流程' })).toBeEnabled()
 })
 
+test('standalone analysis keeps its start, realtime progress and controls after the legacy redirect', async ({ page }) => {
+  await page.route('**/api/datasets', (route) => route.fulfill({ json: { datasets: [{ id: '7', name: '测试评论集', permissions: ['view', 'run_analysis'] }] } }))
+  let sendProgress: (() => void) | undefined
+  await page.routeWebSocket('**/socket.io/**', (socket) => {
+    socket.send('0{"sid":"analysis-test","upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}')
+    socket.onMessage((message) => {
+      if (message === '40') socket.send('40{"sid":"analysis-test"}')
+      if (message === '42["join-dataset","7"]') {
+        sendProgress = () => socket.send('42["analysis:progress",{"datasetId":"7"}]')
+      }
+    })
+  })
+  const job = { id: '8', datasetId: '7', status: 'pending', total: 4, processed: 0, failed: 0, concurrency: 6 }
+  let started = false
+  const actions: string[] = []
+  await page.route('**/api/datasets/7/analysis**', (route) => {
+    const request = route.request()
+    if (request.method() === 'GET') return route.fulfill({ json: { job: started ? job : null } })
+    const action = new URL(request.url()).pathname.split('/').at(-1)!
+    actions.push(action)
+    if (action === 'analysis') {
+      expect(request.postDataJSON()).toMatchObject({ apiKey: 'test-key', model: 'mock', concurrency: 6 })
+      started = true
+    }
+    if (action === 'pause') job.status = 'paused'
+    if (action === 'resume') job.status = 'running'
+    if (action === 'cancel') started = false
+    return route.fulfill({ json: { job, ok: true } })
+  })
+
+  await page.goto('/analysis?dataset=7')
+  await expect(page).toHaveURL(/\/problems\?dataset=7#workflow-task$/)
+  const controls = page.getByRole('region', { name: '单独分析评论' })
+  await expect(page.getByRole('button', { name: '一键自动分析', exact: true })).toHaveCount(0)
+  await controls.getByRole('button', { name: '仅分析情感、主题与关键词' }).click()
+  const progress = controls.getByRole('progressbar', { name: '评论分析进度' })
+  await expect(progress).toHaveAttribute('aria-valuenow', '0')
+  await expect.poll(() => !!sendProgress).toBe(true)
+  job.status = 'running'
+  job.processed = 2
+  sendProgress?.()
+  await expect(progress).toHaveAttribute('aria-valuenow', '50')
+  await controls.getByRole('button', { name: '暂停', exact: true }).click()
+  await page.reload()
+  await expect(progress).toHaveAttribute('aria-valuenow', '50')
+  await controls.getByRole('button', { name: '恢复', exact: true }).click()
+  await controls.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(progress).toHaveCount(0)
+  page.once('dialog', (dialog) => dialog.accept())
+  await controls.getByRole('button', { name: '清空分析结果' }).click()
+  await expect.poll(() => actions).toEqual(['analysis', 'pause', 'resume', 'cancel', 'reset'])
+})
+
 test('quality review can label praise without changing business categories', async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { user: { ...user, id: '2', role: 'member', displayName: '售后处理专员小王' }, csrfToken: 'test' } }))
   const run = { id: '9', source: 'assist', model: 'mock', status: 'completed', createdAt: '2026-12-02T08:00:00Z' }

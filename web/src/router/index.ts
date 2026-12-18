@@ -6,7 +6,7 @@ import { createRouter, createWebHistory } from 'vue-router'
  * 对应关系（旧 app/(site)/<name>/page.tsx 只是 200B 的薄壳，真正内容在 src/views/*.tsx）：
  *   /data      → views/DataView.vue（数据集概览、导入、评论）
  *   /dashboard → views/DashboardView.vue
- *   /analysis  → views/AnalysisView.vue
+ *   /problems → views/ProblemsView.vue（问题处理与分析任务）
  *   /reports   → views/ReportsView.vue
  *   /alerts    → views/AlertCenterView.vue
  *   /settings  → views/SettingsView.vue
@@ -79,8 +79,7 @@ const router = createRouter({
     {
       path: '/analysis',
       name: 'analysis',
-      component: () => import('@/views/AnalysisView.vue'),
-      meta: { title: '智能分析' },
+      redirect: ({ query, hash }) => ({ name: 'problems', query, hash: hash || '#workflow-task' }),
     },
     {
       path: '/reports',
@@ -115,6 +114,9 @@ const router = createRouter({
   ],
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
+    if (to.name === 'problems' && to.hash === '#workflow-task' && document.getElementById('workflow-task')) {
+      return { el: to.hash, top: 16 }
+    }
     // 仅切换查询参数时保留页面滚动位置。
     if (to.path === from.path) return false
     return { top: 0 }

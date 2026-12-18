@@ -685,10 +685,17 @@ defineExpose({ startAssist })
         </p>
         <p v-if="workflowActive" class="mt-2 text-sm text-amber-500">
           正在自动处理中，确认操作已锁定。<RouterLink
-            :to="{ path: '/analysis', query: { dataset: datasetId }, hash: '#workflow-task' }"
-            class="underline"
-            >查看任务</RouterLink
+            v-slot="{ href, navigate }"
+            :to="{ name: 'problems', query: { dataset: datasetId }, hash: '#workflow-task' }"
+            custom
           >
+            <a
+              :href="href"
+              class="underline"
+              @click.left.exact="closeSuggestions(); suggestionDialog ? $event.preventDefault() : navigate($event)"
+              >查看任务</a
+            >
+          </RouterLink>
         </p>
         <div class="mt-3 min-h-0 overflow-y-auto pr-2">
           <section aria-label="类型合并建议" class="rounded-lg border border-ink-700 p-3">

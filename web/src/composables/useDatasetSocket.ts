@@ -16,7 +16,7 @@ export type SocketHandlers = Record<string, (...args: unknown[]) => void>
  * React 版用 ref 保存最新 handlers 以免父组件每次渲染都重订阅；Vue 里 handlers 是
  * setup 作用域里的普通对象、引用恒定，因此直接闭包引用即可（原先同步 handlersRef 的
  * watch 永远不触发，已删除）。
- * 供监控台（实时评论/告警/模拟状态）与智能分析页（进度推送）复用。
+ * 用于订阅数据集的实时事件，例如评论分析进度。
  */
 export function useDatasetSocket(
   datasetId: MaybeRefOrGetter<string>,

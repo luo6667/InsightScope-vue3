@@ -49,6 +49,11 @@ async function mockData(page: Page, role: 'admin' | 'member', permissions: strin
     if (path.endsWith('/comments'))
       return route.fulfill({ json: { comments: [], total: 0, page: 1 } })
     if (path.endsWith('/import-jobs')) return route.fulfill({ json: { jobs: [] } })
+    if (path.endsWith('/analysis')) return route.fulfill({ json: { job: null } })
+    if (path.endsWith('/problems')) return route.fulfill({ json: { problems: [] } })
+    if (path.endsWith('/problems/unassigned'))
+      return route.fulfill({ json: { comments: [], total: 0, page: 1 } })
+    if (path === '/api/users') return route.fulfill({ json: { users: [] } })
     return route.fulfill({ json: {} })
   })
 }
@@ -65,12 +70,14 @@ test('legacy data links preserve queries and anchors, and mobile navigation rest
   await expect(tabs.getByRole('link', { name: '概览' })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('link', { name: '分析', exact: true })).toHaveAttribute(
     'href',
-    '/analysis?dataset=7',
+    '/problems?dataset=7#workflow-task',
   )
   const desktop = page.getByRole('navigation', { name: '主导航' })
   await expect(desktop.getByRole('link', { name: '数据', exact: true })).toHaveCount(1)
   await expect(
-    desktop.locator('a[href="/datasets"], a[href="/import"], a[href="/comments"]'),
+    desktop.locator(
+      'a[href="/datasets"], a[href="/import"], a[href="/comments"], a[href="/analysis"]',
+    ),
   ).toHaveCount(0)
 
   await page.goto(`/import?${extras}#csv`)
@@ -95,12 +102,12 @@ test('legacy data links preserve queries and anchors, and mobile navigation rest
   await expect(page).toHaveURL(/dataset=8&tag=a&tag=b&flag&comment=10&tab=overview#source$/)
   await expect(page.getByRole('link', { name: '分析', exact: true })).toHaveAttribute(
     'href',
-    '/analysis?dataset=8',
+    '/problems?dataset=8#workflow-task',
   )
   await page.goBack()
   await expect(page.getByRole('link', { name: '分析', exact: true })).toHaveAttribute(
     'href',
-    '/analysis?dataset=7',
+    '/problems?dataset=7#workflow-task',
   )
   await page.goBack()
   await expect(page).toHaveURL(sharedUrl)
@@ -179,13 +186,11 @@ test('an append member maps and previews CSV, follows the async job across tabs,
   await expect(page.getByText('粘贴评论导入', { exact: true })).toHaveCount(0)
   await expect(page.getByText('URL 定时抓取', { exact: true })).toHaveCount(0)
   await expect(page.getByText('演示数据 · 内置舆情场景')).toHaveCount(0)
-  await page
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'feedback.csv',
-      mimeType: 'text/csv',
-      buffer: Buffer.from('response,作者\n导入预检样本,A\n重复反馈,B'),
-    })
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'feedback.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('response,作者\n导入预检样本,A\n重复反馈,B'),
+  })
   await expect(page.getByRole('combobox', { name: '作者', exact: true })).toHaveValue('作者')
   await page.getByRole('combobox', { name: '评论内容（必填）' }).selectOption('response')
   await page.getByRole('button', { name: '预检 CSV' }).click()
@@ -202,6 +207,8 @@ test('an append member maps and previews CSV, follows the async job across tabs,
     'href',
     '/problems?dataset=7',
   )
+  await expect(page.getByRole('button', { name: '一键自动分析', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '仅分析情感、主题与关键词' })).toHaveCount(0)
 
   await page.reload()
   await page.getByRole('button', { name: '#42 succeeded' }).click()
@@ -257,6 +264,101 @@ test('comments keep server filtering, paging, and virtual scrolling in the data 
     .selectOption('neg')
   await filtered
   await expect(page.getByRole('button', { name: /筛选后的物流评论/ })).toBeVisible()
+})
+
+test('a completed CSV batch can start analysis and reopen the same task on the problem page', async ({
+  page,
+}) => {
+  await mockData(page, 'member', [
+    'view',
+    'append_import',
+    'run_analysis',
+    'manage_problems',
+    'generate_reports',
+  ])
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'insight-ai-settings:1',
+      JSON.stringify({
+        baseUrl: 'https://example.com/v1',
+        apiKey: 'test-key',
+        model: 'mock',
+        temperature: 0.2,
+      }),
+    ),
+  )
+  const batch = {
+    id: '42',
+    datasetId: '7',
+    status: 'succeeded',
+    totalCount: 2,
+    processedCount: 2,
+    addedCount: 2,
+    skippedCount: 0,
+    failedCount: 0,
+    errorMessage: '',
+  }
+  const workflow = {
+    id: '91',
+    datasetId: '7',
+    status: 'running',
+    stage: 'analysis',
+    total: 2,
+    analysisDone: 1,
+    processed: 0,
+    assigned: 0,
+    failed: 0,
+    unassigned: 0,
+    attempt: 1,
+    error: '',
+    reportId: null,
+  }
+  let starts = 0
+  await page.route('**/api/datasets/7/import-jobs', (route) =>
+    route.fulfill({ json: { jobs: [batch] } }),
+  )
+  await page.route('**/api/import-jobs/42', (route) => route.fulfill({ json: { job: batch } }))
+  await page.route('**/api/datasets/7/workflows/current', (route) =>
+    route.fulfill({ json: { job: starts ? workflow : null } }),
+  )
+  await page.route('**/api/datasets/7/workflows', (route) => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toMatchObject({ apiKey: 'test-key', model: 'mock' })
+    starts++
+    return route.fulfill({ json: { id: workflow.id } })
+  })
+  await page.route('**/api/datasets/7/workflows/91/pause', (route) => {
+    workflow.status = 'paused'
+    return route.fulfill({ json: { ok: true } })
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/data?tab=import&dataset=7')
+  await page.getByRole('button', { name: '#42 succeeded' }).click()
+  await page.getByRole('button', { name: '一键自动分析', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: '启动一键 AI 自动分析' })
+    .getByRole('button', { name: '确认启动' })
+    .click()
+  await expect(page.getByRole('progressbar', { name: '自动流程进度' })).toHaveAttribute(
+    'aria-valuenow',
+    '20',
+  )
+  await page.getByRole('link', { name: '查看问题卡片' }).click()
+  await expect(page).toHaveURL(/\/problems\?dataset=7$/)
+  const tasks = page.getByRole('region', { name: '分析任务', exact: true })
+  await expect(tasks.getByText(/任务 #91 · 运行中/)).toBeVisible()
+  await tasks.getByRole('button', { name: '暂停整个流程' }).click()
+  await expect(tasks.getByText(/任务 #91 · 已暂停/)).toBeVisible()
+
+  await page.goto('/analysis?dataset=7&source=csv&tag=a&tag=b#workflow-task')
+  await expect(page).toHaveURL(/\/problems\?dataset=7&source=csv&tag=a&tag=b#workflow-task$/)
+  await expect(tasks.getByRole('button', { name: '继续自动流程' })).toBeEnabled()
+  await expect(tasks.getByRole('progressbar', { name: '自动流程进度' })).toHaveAttribute(
+    'aria-valuenow',
+    '20',
+  )
+  expect(starts).toBe(1)
 })
 
 test('view-only members cannot open import or request another dataset’s comment', async ({

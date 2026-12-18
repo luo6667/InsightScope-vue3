@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 /**
  * 📘 stores/workspace.ts —— 取代旧 store/workspace.ts（zustand + persist）
  *
- * 全局工作区状态：当前数据集（监控台 / 智能分析 / 舆情报告 / 告警中心 四页共享，切换页面保持）。
+ * 全局工作区状态：在各页面之间保留当前选择的数据集。
  * Pinia 对应关系：
  * - zustand 的 `create(() => ({...}))` → `defineStore(id, { state })`；
  * - zustand 的 `set({ datasetId })` → action 里 `this.datasetId = id`；

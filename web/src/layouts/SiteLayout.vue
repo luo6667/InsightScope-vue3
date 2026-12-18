@@ -12,7 +12,6 @@
 import {
   Bell,
   BookOpen,
-  BrainCircuit,
   CheckCheck,
   Database,
   FileText,
@@ -50,7 +49,6 @@ const nav: NavItem[] = [
   { to: '/wiki', label: '知识 Wiki', icon: BookOpen, mobile: true },
   { to: '/data', label: '数据', icon: Database, mobile: true },
   { to: '/dashboard', label: '监控台', icon: Gauge, mobile: true },
-  { to: '/analysis', label: '智能分析', icon: BrainCircuit },
   { to: '/reports', label: '舆情报告', icon: FileText },
   { to: '/alerts', label: '告警中心', icon: Bell },
 ]

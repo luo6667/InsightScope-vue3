@@ -313,7 +313,7 @@ const historyTitle = computed(() => {
     </div>
 
     <Card v-if="datasetId" class="mt-6 p-5">
-      <p v-if="workflowActive" class="mb-3 text-xs text-amber-500">自动流程尚未结束，单独生成的报告仅反映当前已保存的数据。<RouterLink :to="{ path: '/analysis', query: { dataset: datasetId }, hash: '#workflow-task' }" class="underline">查看任务</RouterLink></p>
+      <p v-if="workflowActive" class="mb-3 text-xs text-amber-500">自动流程尚未结束，单独生成的报告仅反映当前已保存的数据。<RouterLink :to="{ name: 'problems', query: { dataset: datasetId }, hash: '#workflow-task' }" class="underline">查看任务</RouterLink></p>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div class="text-sm font-medium text-ink-100">问题处理报告</div>

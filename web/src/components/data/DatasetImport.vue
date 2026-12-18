@@ -28,6 +28,7 @@ import { http } from '@/api/client'
 import ImportFieldsModal from '@/components/ImportFieldsModal.vue'
 import { Button, Card, Field, Input, Select, Textarea } from '@/components/ui'
 import { fieldCls } from '@/components/ui/field'
+import WorkflowPanel from '@/components/WorkflowPanel.vue'
 import { useDatasets } from '@/composables/useData'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { useImportForm } from '@/composables/useImportForm'
@@ -180,9 +181,10 @@ const pollImportJob = async () => {
   try {
     const { data } = await http.get<{ job: ImportJob }>(`/import-jobs/${asyncJob.value.id}`)
     asyncJob.value = data.job
+    if (data.job.status === 'succeeded') invalidate.datasets()
     if (['succeeded', 'failed', 'cancelled'].includes(data.job.status) && importPoll) {
       clearInterval(importPoll); importPoll = null
-      if (data.job.status === 'succeeded') { invalidate.datasets(); toast.success(`导入完成，新增 ${data.job.addedCount} 条`) }
+      if (data.job.status === 'succeeded') toast.success(`导入完成，新增 ${data.job.addedCount} 条`)
     }
   } catch (error) { asyncError.value = errMsg(error) }
 }
@@ -384,6 +386,7 @@ const closeFields = () => {
         <div v-if="asyncJob.errorMessage" class="mt-2 text-red-400">{{ asyncJob.errorMessage }}</div>
         <div class="mt-3 flex gap-2"><Button v-if="['pending', 'running'].includes(asyncJob.status)" size="sm" variant="outline" @click="cancelAsync">取消任务</Button><Button v-if="['failed', 'cancelled'].includes(asyncJob.status)" size="sm" @click="retryAsync">重试</Button><RouterLink v-if="asyncJob.status === 'succeeded'" :to="`/problems?dataset=${asyncJob.datasetId}`" class="text-accent-400 underline">查看问题卡片</RouterLink></div>
       </div>
+      <WorkflowPanel v-if="asyncJob?.status === 'succeeded' && asyncJob.datasetId" :dataset-id="asyncJob.datasetId" />
       <div v-if="asyncHistory.length" class="text-xs text-ink-400">最近导入任务：<button v-for="item in asyncHistory" :key="item.id" class="ml-2 text-accent-400 underline" @click="showAsyncHistory(item)">#{{ item.id }} {{ item.status }}</button></div>
       <div v-if="asyncError" role="alert" class="text-xs text-red-400">{{ asyncError }}</div>
     </Card>

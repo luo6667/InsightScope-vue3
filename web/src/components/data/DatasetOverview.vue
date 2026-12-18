@@ -192,7 +192,7 @@ const exportDataset = async (id: string) => {
             <ArrowRight :size="13" />
           </Button>
         </RouterLink>
-        <RouterLink :to="`/analysis?dataset=${d.id}`">
+        <RouterLink :to="{ name: 'problems', query: { dataset: d.id }, hash: '#workflow-task' }">
           <Button size="sm">分析</Button>
         </RouterLink>
         <Button v-if="isAdmin" size="sm" variant="ghost" @click="confirmDelete(d)">
