@@ -13,10 +13,10 @@
     <h1 class="text-2xl font-bold tracking-[-0.02em]">页面不存在</h1>
     <p class="max-w-md text-sm text-ink-400">你访问的地址不存在或已被移动,请检查链接是否正确。</p>
     <RouterLink
-      to="/datasets"
+      to="/data"
       class="rounded-lg bg-accent-500 px-5 py-2 text-sm font-semibold text-accent-950 transition-opacity hover:opacity-90"
     >
-      返回数据集
+      返回数据页
     </RouterLink>
   </main>
 </template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 📘 CommentsView.vue —— 评论浏览（服务端分页 + 虚拟滚动）
+ * 评论浏览（服务端分页 + 虚拟滚动）
  *
  * 监控台的「最近评论」只按 8 条预览，看不到数据集里上千条评论的全貌，
  * 也没有搜索与筛选入口。这一页补齐「评论检索」这条链路，重点是**大数据量下的渲染与请求策略**：
@@ -16,20 +16,17 @@ import { getComment } from '@/api/api'
 import type { CommentRow, Sentiment } from '@/api/types'
 import CommentModal from '@/components/CommentModal.vue'
 import { SENTIMENT } from '@/components/dashboard/options'
-import DatasetPicker from '@/components/DatasetPicker.vue'
 import {
   Badge,
   Button,
   Card,
   EmptyState,
   Input,
-  PageHeader,
   Select,
   Skeleton,
 } from '@/components/ui'
 import VirtualList from '@/components/VirtualList.vue'
-import { useCurrentDataset } from '@/composables/useCurrentDataset'
-import { useComments, useDatasets } from '@/composables/useData'
+import { useComments } from '@/composables/useData'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
 import { COMMENTS_SEARCH_DEBOUNCE_MS } from '@/lib/constants'
 import { formatTime } from '@/lib/format'
@@ -39,10 +36,10 @@ const ROW_HEIGHT = 104
 /** 视口高度：随窗口自适应，最少 320px、最多 720px（移动端也留出页面滚动空间） */
 const VIEWPORT_HEIGHT = 640
 
-const { datasetId, setDatasetId } = useCurrentDataset()
+const props = defineProps<{ datasetId: string }>()
+const datasetId = computed(() => props.datasetId)
 const route = useRoute()
 const invalidate = useInvalidateDataset()
-const { data: datasets } = useDatasets()
 
 const searchInput = ref('')
 const keyword = ref('')
@@ -93,13 +90,16 @@ watch(totalPages, (count) => {
 const selected = ref<CommentRow | null>(null)
 watch(
   [datasetId, () => route.query.comment],
-  async ([id, commentId]) => {
+  async ([id, commentId], _, onCleanup) => {
     selected.value = null
     if (!id || typeof commentId !== 'string') return
+    let current = true
+    onCleanup(() => { current = false })
     try {
-      selected.value = await getComment(id, commentId)
+      const comment = await getComment(id, commentId)
+      if (current) selected.value = comment
     } catch {
-      selected.value = null
+      if (current) selected.value = null
     }
   },
   { immediate: true },
@@ -123,22 +123,11 @@ const hasFilter = computed(() => !!keyword.value || !!sentiment.value)
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl px-6 py-8">
-    <PageHeader title="评论浏览" desc="按页检索评论，可选择每页展示条数">
-      <template #extra>
-        <DatasetPicker
-          :datasets="datasets"
-          :dataset-id="datasetId"
-          :on-change="setDatasetId"
-          :show-count="false"
-        />
-      </template>
-    </PageHeader>
-
-    <div v-if="!datasetId" class="mt-8">
+  <div>
+    <div v-if="!datasetId">
       <EmptyState
         title="选择数据集浏览评论"
-        desc="从右上角选择数据集，或先到「导入数据」创建内置场景"
+        desc="使用页首的数据集选择器查看评论"
       >
         <template #icon><MessageSquare :size="26" :stroke-width="1.6" /></template>
       </EmptyState>
@@ -146,7 +135,7 @@ const hasFilter = computed(() => !!keyword.value || !!sentiment.value)
 
     <template v-else>
       <!-- 检索条件：关键词下推服务端（LIKE 搜索），情感走后端 sentiment 过滤 -->
-      <div class="mt-5 flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <div class="relative min-w-[220px] flex-1">
           <Search
             :size="15"

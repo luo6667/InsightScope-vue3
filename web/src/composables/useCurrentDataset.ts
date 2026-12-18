@@ -17,7 +17,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
  * router.replace(...) 的 `{ scroll: false }` 由 router/index.ts 的 scrollBehavior
  * （to.path === from.path 时不滚动）统一处理。
  */
-export function useCurrentDataset(): {
+export function useCurrentDataset({ keepHistory = false } = {}): {
   datasetId: ComputedRef<string>
   setDatasetId: (id: string) => void
 } {
@@ -28,37 +28,51 @@ export function useCurrentDataset(): {
 
   const urlDs = computed(() => {
     const raw = route.query.dataset
-    return typeof raw === 'string' ? raw : ''
+    return typeof raw === 'string' ? raw : undefined
+  })
+  const datasetId = computed(() => {
+    const id = keepHistory ? (urlDs.value ?? store.datasetId) : (urlDs.value || store.datasetId)
+    if (keepHistory && allowedDatasets.value && !allowedDatasets.value.some((row) => row.id === id)) {
+      return ''
+    }
+    return id
   })
 
   // URL 带参（跳转）时同步进 store
   watch(
-    urlDs,
+    keepHistory ? datasetId : urlDs,
     (value) => {
-      if (value && value !== store.datasetId) store.setDatasetId(value)
+      if (value !== undefined && (keepHistory || value) && value !== store.datasetId) {
+        store.setDatasetId(value)
+      }
     },
     { immediate: true },
   )
 
-  const datasetId = computed(() => urlDs.value || store.datasetId)
-
-  const setDatasetId = (id: string) => {
-    store.setDatasetId(id)
-    // 同步 URL ?dataset=（保留其他查询参数）
-    const next: Record<string, string> = {}
-    for (const [key, value] of Object.entries(route.query)) {
-      if (typeof value === 'string') next[key] = value
+  const setDatasetId = async (id: string) => {
+    const query = { ...route.query }
+    const hash = route.hash
+    if (keepHistory) {
+      // 先记录通过工作区恢复的选择，避免返回时读到后来选中的数据集。
+      if (urlDs.value === undefined) {
+        const failure = await router.replace({ query: { ...query, dataset: datasetId.value }, hash })
+        if (failure) return
+      }
+      await router.push({ query: { ...query, dataset: id }, hash })
+      return
     }
-    if (id) next.dataset = id
-    else delete next.dataset
-    void router.replace({ query: next })
+
+    store.setDatasetId(id)
+    if (id) query.dataset = id
+    else delete query.dataset
+    await router.replace({ query, hash })
   }
 
   watch(
     allowedDatasets,
     (rows) => {
-      if (rows && datasetId.value && !rows.some((row) => row.id === datasetId.value))
-        setDatasetId('')
+      if (!keepHistory && rows && datasetId.value && !rows.some((row) => row.id === datasetId.value))
+        void setDatasetId('')
     },
     { immediate: true },
   )

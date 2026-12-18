@@ -126,7 +126,7 @@ watch(
       <template #icon><Layers3 :size="26" /></template>
       <template #action>
         <RouterLink
-          to="/import"
+          to="/data?tab=import"
           class="rounded-lg bg-accent-500 px-4 py-2 text-sm font-medium text-ink-950"
           >导入第一批反馈</RouterLink
         >

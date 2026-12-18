@@ -1,12 +1,6 @@
 <script setup lang="ts">
 /**
- * 📘 ImportView.vue —— 取代 src/views/ImportPage.tsx
- *
- * 「导入数据」页：内置舆情场景（点卡片即建数据集）/ 粘贴评论 / CSV 文件上传 / URL 定时抓取，
- * 外加「导入评论字段说明」弹窗；四条入口成功后统一跳 `/dashboard?dataset=<id>`。
- * 与 React 版的差异：next/navigation → vue-router、@tanstack/react-query → @tanstack/vue-query
- * （返回值是 ref，脚本里取 .value）；原文件里的局部组件 ScenarioCard / Badge / PasteImport /
- * CsvImport / FeedImport 受 SFC 单组件限制改为本文件内联渲染（状态、校验、文案逐字保留）。
+ * 导入标签：内置场景、粘贴评论、异步 CSV 导入与批次记录、URL 定时抓取。
  */
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import {
@@ -32,7 +26,7 @@ import {
 } from '@/api/api'
 import { http } from '@/api/client'
 import ImportFieldsModal from '@/components/ImportFieldsModal.vue'
-import { Button, Card, Field, Input, PageHeader, Select, Textarea } from '@/components/ui'
+import { Button, Card, Field, Input, Select, Textarea } from '@/components/ui'
 import { fieldCls } from '@/components/ui/field'
 import { useDatasets } from '@/composables/useData'
 import { useDemoMode } from '@/composables/useDemoMode'
@@ -43,6 +37,7 @@ import { downloadCsvTemplate, splitCsvLine } from '@/lib/csv'
 import { errMsg } from '@/lib/errors'
 import { feedImportSchema, firstError, pasteImportSchema } from '@/lib/validation'
 
+const props = defineProps<{ datasetId: string }>()
 const invalidate = useInvalidateDataset()
 const router = useRouter()
 const isAdmin = getCurrentUser()?.role === 'admin'
@@ -116,8 +111,15 @@ const asyncMapping = ref<Record<string, string>>({ content: '' })
 const asyncPreview = ref<Preview | null>(null)
 const asyncJob = ref<ImportJob | null>(null)
 const asyncHistory = ref<ImportJob[]>([])
-const asyncTarget = ref('new')
-watch(importedDatasets, (list) => { if (!isAdmin && (asyncTarget.value === 'new' || !list.some((d) => d.id === asyncTarget.value))) asyncTarget.value = list[0]?.id ?? '' }, { immediate: true })
+const selectedImportTarget = computed(() => importedDatasets.value.find((d) => d.id === props.datasetId)?.id)
+const defaultImportTarget = () => selectedImportTarget.value ?? (isAdmin ? 'new' : importedDatasets.value[0]?.id ?? '')
+const asyncTarget = ref(defaultImportTarget())
+watch(selectedImportTarget, () => { asyncTarget.value = defaultImportTarget() })
+watch(importedDatasets, (list) => {
+  if (asyncTarget.value !== 'new' && !list.some((d) => d.id === asyncTarget.value)) {
+    asyncTarget.value = defaultImportTarget()
+  }
+})
 watch(asyncTarget, () => { asyncPreview.value = null })
 const asyncName = ref('')
 const asyncError = ref('')
@@ -130,12 +132,18 @@ const mappingFields = [
 ]
 let importPoll: ReturnType<typeof setInterval> | null = null
 onUnmounted(() => { if (importPoll) clearInterval(importPoll) })
-watch(asyncTarget, async (id) => {
+watch(asyncTarget, async (id, _, onCleanup) => {
   asyncHistory.value = []
-  if (id === 'new') return
-  try { asyncHistory.value = (await http.get<{ jobs: ImportJob[] }>(`/datasets/${id}/import-jobs`)).data.jobs }
-  catch (error) { asyncError.value = errMsg(error) }
-})
+  if (!id || id === 'new') return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const { data } = await http.get<{ jobs: ImportJob[] }>(`/datasets/${id}/import-jobs`)
+    if (current) asyncHistory.value = data.jobs
+  } catch (error) {
+    if (current) asyncError.value = errMsg(error)
+  }
+}, { immediate: true })
 const selectAsyncFile = async (event: Event) => {
   const file = (event.target as HTMLInputElement).files?.[0] ?? null
   asyncFile.value = file; asyncPreview.value = null; asyncJob.value = null; asyncError.value = ''
@@ -246,22 +254,11 @@ const closeFields = () => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl px-6 py-8">
-    <PageHeader
-      title="导入数据"
-      :desc="
-        showScenarios
-          ? '粘贴评论、上传 CSV、定时抓取，或体验预标注的内置场景'
-          : '粘贴评论、上传 CSV 或通过 URL 定时抓取反馈'
-      "
-    >
-      <template #extra>
-        <Button variant="outline" size="sm" @click="showFields = true">
-          <Info :size="14" />
-          导入字段说明
-        </Button>
-      </template>
-    </PageHeader>
+  <div>
+    <Button variant="outline" size="sm" @click="showFields = true">
+      <Info :size="14" />
+      导入字段说明
+    </Button>
 
     <h2 v-if="showScenarios" class="mt-8 flex items-center gap-2 text-sm font-medium text-ink-200">
       <FileUp :size="15" class="text-accent-600 dark:text-accent-400" />

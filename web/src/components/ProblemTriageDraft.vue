@@ -122,7 +122,7 @@ function appendToNote() {
       <ul class="w-full space-y-1 break-words text-xs text-ink-400">
         <li v-for="source in evidence" :key="source.id">
           <RouterLink
-            :to="{ path: '/comments', query: { dataset: datasetId, comment: source.id } }"
+            :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: source.id } }"
             target="_blank"
             rel="noopener noreferrer"
             class="text-accent-400 underline"

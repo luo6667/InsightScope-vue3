@@ -223,8 +223,8 @@ defineExpose({
         <div class="mt-2 flex flex-wrap items-center gap-2">
           <RouterLink
             :to="{
-              path: '/comments',
-              query: { dataset: datasetId, comment: comment.id },
+              name: 'data',
+              query: { tab: 'comments', dataset: datasetId, comment: comment.id },
             }"
             class="inline-flex h-8 items-center justify-center rounded-lg border border-ink-700 px-3 text-xs font-medium text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
             >查看原评论</RouterLink

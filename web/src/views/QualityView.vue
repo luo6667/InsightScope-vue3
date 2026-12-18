@@ -374,7 +374,7 @@ async function save(item: Prediction) {
                 >前往问题处理</RouterLink
               >
               <RouterLink
-                :to="{ path: '/comments', query: { dataset: datasetId, comment: item.commentId } }"
+                :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: item.commentId } }"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="text-xs text-accent-600 underline dark:text-accent-400"

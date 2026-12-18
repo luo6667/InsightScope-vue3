@@ -496,7 +496,7 @@ test('automatic workflow shares progress and controls across pages', async ({ pa
   await page.route('**/api/datasets/7/problem-reports', (route) => route.fulfill({ json: { reports: [] } }))
   await page.getByRole('link', { name: '查看自动报告' }).click()
   await expect(page.getByText('自动分析报告已保存。', { exact: false })).toBeVisible()
-  await expect(page.getByRole('link', { name: '查看评论 #10' })).toHaveAttribute('href', '/comments?dataset=7&comment=10')
+  await expect(page.getByRole('link', { name: '查看评论 #10' })).toHaveAttribute('href', '/data?tab=comments&dataset=7&comment=10')
   expect(actions).toEqual(['workflows', 'pause', 'resume', 'stop', 'retry'])
 })
 
@@ -703,7 +703,7 @@ test('empty dashboard directs users to import and mentions scenarios only in dem
   await page.goto('/dashboard')
   await expect(page.getByText(/先导入一批真实反馈/)).toBeVisible()
   await expect(page.getByText(/创建内置场景/)).toHaveCount(0)
-  await expect(page.getByRole('link', { name: '导入数据', exact: true }).last()).toHaveAttribute('href', '/import')
+  await expect(page.getByRole('link', { name: '导入数据', exact: true }).last()).toHaveAttribute('href', '/data?tab=import')
   await page.goto('/settings')
   await page.getByRole('switch', { name: '启用演示模式' }).press('Space')
   await page.goto('/dashboard')

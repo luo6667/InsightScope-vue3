@@ -149,8 +149,8 @@ function saveCard() {
     <RouterLink
       v-if="detail.problem.recurrenceCommentId"
       :to="{
-        path: '/comments',
-        query: { dataset: datasetId, comment: detail.problem.recurrenceCommentId },
+        name: 'data',
+        query: { tab: 'comments', dataset: datasetId, comment: detail.problem.recurrenceCommentId },
       }"
       class="ml-2 underline"
       >查看证据</RouterLink

@@ -19,12 +19,10 @@ import {
   Gauge,
   Layers3,
   LogOut,
-  MessageSquare,
   Moon,
   Radar,
   Settings,
   Sun,
-  Upload,
   UserRound,
   Users,
 } from 'lucide-vue-next'
@@ -46,14 +44,11 @@ interface NavItem {
   mobile?: boolean
 }
 
-// 前五项属于「数据」分组，其余归「洞察」。
-// 评论浏览紧跟「导入数据」，同属数据链路（导入 → 浏览/检索 → 监控）。
+// 前三项属于「工作区」分组，其余归「洞察」。
 const nav: NavItem[] = [
   { to: '/problems', label: '问题处理', icon: Layers3, mobile: true },
   { to: '/wiki', label: '知识 Wiki', icon: BookOpen, mobile: true },
-  { to: '/datasets', label: '数据集', icon: Database, mobile: true },
-  { to: '/import', label: '导入数据', icon: Upload },
-  { to: '/comments', label: '评论浏览', icon: MessageSquare },
+  { to: '/data', label: '数据', icon: Database, mobile: true },
   { to: '/dashboard', label: '监控台', icon: Gauge, mobile: true },
   { to: '/analysis', label: '智能分析', icon: BrainCircuit },
   { to: '/reports', label: '舆情报告', icon: FileText },
@@ -84,19 +79,10 @@ const logout = async () => {
 }
 
 const mobileNav = computed(() => nav.filter((n) => n.mobile))
-const insightNav = nav.slice(5)
+const insightNav = nav.slice(3)
 const canAccessQuality = computed(() => route.matched.length > 0 && (currentUser.value?.role === 'admin' || (datasets.value?.some(dataset => dataset.permissions?.includes('view') && dataset.permissions?.includes('manage_problems')) ?? false)))
 const qualityHref = computed(() => typeof route.query.dataset === 'string' ? `/quality?dataset=${encodeURIComponent(route.query.dataset)}` : '/quality')
-const dataNav = computed(() =>
-  nav
-    .slice(0, 5)
-    .filter(
-      (item) =>
-        item.to !== '/import' ||
-        currentUser.value?.role === 'admin' ||
-        datasets.value?.some((dataset) => dataset.permissions?.includes('append_import')),
-    ),
-)
+const workspaceNav = nav.slice(0, 3)
 const isActive = (to: string) => route.path === to || (to === '/wiki' && route.path.startsWith('/wiki/'))
 </script>
 
@@ -124,11 +110,11 @@ const isActive = (to: string) => route.path === to || (to === '/wiki' && route.p
           <div
             class="nav-group-title"
           >
-            数据
+            工作区
           </div>
           <div class="nav-list flex flex-col gap-2">
             <IslandItem
-              v-for="item in dataNav"
+              v-for="item in workspaceNav"
               :key="item.to"
               :to="item.to"
               :label="item.label"

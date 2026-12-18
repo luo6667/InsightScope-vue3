@@ -139,7 +139,7 @@ const handleSaved = () => {
       >
         <template #icon><Radar :size="28" :stroke-width="1.6" /></template>
         <template #action>
-          <RouterLink class="text-sm text-accent-500 underline" to="/import">导入数据</RouterLink>
+          <RouterLink class="text-sm text-accent-500 underline" to="/data?tab=import">导入数据</RouterLink>
         </template>
       </EmptyState>
     </div>

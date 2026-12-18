@@ -363,7 +363,7 @@ const historyTitle = computed(() => {
             >问题卡片</RouterLink
           >
           <RouterLink
-            :to="{ path: '/comments', query: { dataset: datasetId, comment: reference.commentId } }"
+            :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: reference.commentId } }"
             class="text-accent-400 underline"
             >评论 #{{ reference.commentId }}</RouterLink
           >
@@ -443,7 +443,7 @@ const historyTitle = computed(() => {
               {{ activeHistory ? activeHistory.content : report }}
             </div>
             <nav v-if="reportReferences.length" aria-label="报告原文依据" class="mt-4 flex flex-wrap gap-3 border-t border-ink-800 pt-3 text-xs">
-              <RouterLink v-for="id in reportReferences" :key="id" :to="{ path: '/comments', query: { dataset: datasetId, comment: id } }" class="text-accent-500 underline">查看评论 #{{ id }}</RouterLink>
+              <RouterLink v-for="id in reportReferences" :key="id" :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: id } }" class="text-accent-500 underline">查看评论 #{{ id }}</RouterLink>
             </nav>
           </div>
         </Card>

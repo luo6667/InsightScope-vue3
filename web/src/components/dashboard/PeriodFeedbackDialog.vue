@@ -119,7 +119,7 @@ function trapFocus(event: KeyboardEvent) {
               </p>
               <div class="mt-2 flex flex-wrap gap-3 text-xs text-accent-600 dark:text-accent-400">
                 <RouterLink
-                  :to="{ path: '/comments', query: { dataset: datasetId, comment: comment.id } }"
+                  :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: comment.id } }"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="underline"
