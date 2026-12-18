@@ -115,6 +115,9 @@ func TestApplyRecordsVersionAfterSchemaChange(t *testing.T) {
 		{"035_clear_legacy_reviews.sql", "UPDATE classification_labels"},
 		{"036_replay_sessions.sql", "CREATE TABLE IF NOT EXISTS replay_sessions"},
 		{"037_replay_items.sql", "CREATE TABLE IF NOT EXISTS replay_items"},
+		{"038_problem_wiki.sql", "CREATE TABLE IF NOT EXISTS wiki_pages"},
+		{"039_wiki_links.sql", "CREATE TABLE IF NOT EXISTS wiki_links"},
+		{"040_wiki_timeline.sql", "CREATE TABLE IF NOT EXISTS wiki_timeline"},
 	} {
 		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs(item.version).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 		mock.ExpectExec(item.prefix).WillReturnResult(sqlmock.NewResult(0, 0))
