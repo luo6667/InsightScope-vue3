@@ -351,7 +351,7 @@ async function save(item: Prediction) {
                 @click="save(item)"
                 >确认正确归属</Button
               >
-              <RouterLink
+              <Button size="sm"
                 :to="{
                   path: '/problems',
                   query: {
@@ -361,16 +361,12 @@ async function save(item: Prediction) {
                 }"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="text-xs text-accent-600 underline dark:text-accent-400"
-                >前往问题处理</RouterLink
-              >
-              <RouterLink
+                >前往问题处理</Button>
+              <Button size="sm"
                 :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: item.commentId } }"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="text-xs text-accent-600 underline dark:text-accent-400"
-                >查看原评论</RouterLink
-              >
+                >查看原评论</Button>
             </div>
           </article>
           <div class="mt-4 flex flex-wrap items-center gap-3 text-xs text-ink-400">

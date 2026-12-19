@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight } from 'lucide-vue-next'
+import { ArrowRight, MessageSquare } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 
 import type { ProblemCard, ProblemComment } from '@/api/types'
@@ -26,6 +26,7 @@ const props = defineProps<{
   members: SessionUser[]
   canHandle: boolean
   interactionBusy: boolean
+  tabScope?: 'problem' | 'unassigned'
 }>()
 
 defineEmits<{
@@ -46,6 +47,13 @@ const reviewFilter = ref<ReviewFilter>('all')
 const praiseMoveTarget = ref('')
 
 const hasUnassignedNext = computed(() => unassignedPage.value * 20 < props.unassignedTotal)
+const tabs = computed(() => [
+  { id: 'unassigned', label: '未归类', count: props.unassignedTotal },
+  { id: 'linked', label: '已关联', count: props.detail?.problem.commentCount ?? 0 },
+  ...(props.category === 'problem'
+    ? [{ id: 'history', label: '处理记录', count: props.detail?.events.length ?? 0 } as const]
+    : []),
+] as const)
 const visibleLinkedComments = computed(() =>
   (props.detail?.comments ?? []).filter(
     (comment) =>
@@ -113,18 +121,13 @@ defineExpose({
 
 <template>
   <div
+    v-if="tabScope !== 'unassigned'"
     role="tablist"
     aria-label="评论归类"
-    class="flex flex-wrap gap-2 border-t border-ink-800 pt-4"
+    class="flex flex-wrap gap-x-4 border-b border-ink-800"
   >
     <button
-      v-for="tab in [
-        { id: 'unassigned', label: '未归类', count: unassignedTotal },
-        { id: 'linked', label: '已关联', count: detail?.problem.commentCount ?? 0 },
-        ...(category === 'problem'
-          ? [{ id: 'history', label: '处理记录', count: detail?.events.length ?? 0 } as const]
-          : []),
-      ] as const"
+      v-for="tab in tabs.filter(tab => !tabScope || tab.id !== 'unassigned')"
       :key="tab.id"
       type="button"
       role="tab"
@@ -132,16 +135,16 @@ defineExpose({
       :disabled="!detail && tab.id !== 'unassigned'"
       :class="
         activeTab === tab.id
-          ? 'border-accent-500 bg-accent-500/10 text-accent-400'
-          : 'border-ink-700 text-ink-400 hover:text-ink-100'
+          ? 'border-accent-500 text-accent-700 dark:text-accent-400'
+          : 'border-transparent text-ink-400 hover:text-ink-100'
       "
-      class="rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
+      class="border-b-2 px-3 pt-1 pb-3 text-sm font-semibold disabled:opacity-50"
       @click="activeTab = tab.id"
     >
-      {{ tab.label }}（{{ tab.count }}）
+      {{ tab.id === 'linked' ? '已关联反馈' : tab.label }} {{ tab.count }}
     </button>
   </div>
-  <div ref="listScroll" role="tabpanel" class="mt-4 max-h-[min(65vh,560px)] overflow-y-auto px-1">
+  <div ref="listScroll" role="tabpanel" class="mt-4 max-h-[min(65vh,560px)] overflow-y-auto pr-0.5">
     <div
       v-if="canHandle && selectedId && activeTab !== 'history'"
       class="mb-2 flex items-center gap-2 text-xs text-ink-400"
@@ -165,6 +168,7 @@ defineExpose({
     <p v-if="category === 'praise' && !detail" class="text-sm text-ink-400">
       暂无好评；确认 AI 好评建议后会显示在这里。
     </p>
+    <p v-else-if="activeTab === 'linked' && !detail" role="status" class="text-sm text-ink-400">正在加载关联反馈…</p>
     <template v-else-if="activeTab === 'linked' && detail">
       <!-- @deprecated 保留旧归类来源筛选，问题处理页统一显示当前页评论。 -->
       <label v-if="false" class="mb-2 flex items-center gap-2 text-xs text-ink-400"
@@ -187,12 +191,12 @@ defineExpose({
       <div
         v-for="comment in visibleLinkedComments"
         :key="comment.id"
-        class="mt-3 border-b border-ink-800 pb-3 text-sm text-ink-200"
+        class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-3 rounded-lg border border-ink-800 px-3 py-3 text-sm text-ink-200 sm:px-4"
       >
-        <label v-if="canHandle" class="mb-1 flex items-center gap-2 text-xs text-ink-400"
-          ><input v-model="selectedComments" type="checkbox" :value="comment.id" />选择评论</label
-        >
-        <div :class="expandedComments.has(comment.id) ? '' : 'line-clamp-2'">
+        <input v-if="canHandle" v-model="selectedComments" type="checkbox" :value="comment.id" aria-label="选择评论" class="mt-1 self-start" />
+        <MessageSquare v-else :size="16" class="mt-0.5 text-ink-500" />
+        <div class="min-w-0">
+        <div class="break-words text-base font-medium text-ink-100" :class="expandedComments.has(comment.id) ? '' : 'line-clamp-2'">
           {{ comment.content }}
         </div>
         <p class="mt-1 text-xs text-ink-500">
@@ -212,14 +216,15 @@ defineExpose({
             >：{{ comment.assignmentEvidence }}</template
           >
         </p>
-        <button
+        <Button
           v-if="comment.content.length > 60"
           type="button"
-          class="mt-1 text-xs text-accent-400"
+          size="sm"
+          class="mt-2"
           @click="toggleComment(comment.id)"
         >
           {{ expandedComments.has(comment.id) ? '收起' : '展开' }}
-        </button>
+        </Button>
         <div class="mt-1 text-xs text-ink-500">
           {{ comment.author }} · {{ formatTime(comment.timestamp) }}
         </div>
@@ -232,14 +237,12 @@ defineExpose({
             class="inline-flex h-8 items-center justify-center rounded-lg border border-ink-700 px-3 text-xs font-medium text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
             >查看原评论</RouterLink
           >
-          <a
+          <Button size="sm"
             v-if="comment.sourceUrl"
             :href="comment.sourceUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-accent-400 underline"
-            >外部原文</a
-          >
+            >外部原文</Button>
           <!-- @deprecated 隐藏好评卡入口，保留写入与既有归类数据，待正面情感维度承接。 -->
           <Button
             v-if="false"
@@ -275,6 +278,7 @@ defineExpose({
             @click="$emit('moveComment', comment.id, praiseMoveTarget)"
             >移入问题</Button
           >
+        </div>
         </div>
       </div>
       <div
@@ -316,14 +320,15 @@ defineExpose({
         <div :class="expandedComments.has(comment.id) ? '' : 'line-clamp-2'">
           {{ comment.content }}
         </div>
-        <button
+        <Button
           v-if="comment.content.length > 60"
           type="button"
-          class="mt-1 text-accent-400"
+          size="sm"
+          class="mt-2"
           @click="toggleComment(comment.id)"
         >
           {{ expandedComments.has(comment.id) ? '收起' : '展开' }}
-        </button>
+        </Button>
         <Button
           v-if="canHandle"
           size="sm"

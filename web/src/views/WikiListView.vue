@@ -82,12 +82,11 @@ function changeStatus(event: Event) {
   <main class="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-6">
     <PageHeader title="知识 Wiki" desc="查找已处置问题的症状、修复记录和标准回复">
       <template #extra>
-        <RouterLink
+        <Button
           :to="{ name: 'wiki', query: { status: 'draft' } }"
-          class="rounded-lg border border-ink-700 px-3 py-2 text-sm text-accent-500 hover:underline"
         >
           待审核{{ data ? ` (${data.draftCount})` : '' }}
-        </RouterLink>
+        </Button>
       </template>
     </PageHeader>
     <Card class="p-4">
@@ -126,12 +125,11 @@ function changeStatus(event: Event) {
           >
         </div>
       </form>
-      <RouterLink
+      <Button size="sm"
         v-if="filters.status === 'published' && !embeddingPending && !embeddingReady"
         to="/settings"
-        class="mt-2 inline-block text-xs text-accent-500 underline"
-        >配置语义搜索的向量模型</RouterLink
-      >
+        class="mt-2"
+        >配置语义搜索的向量模型</Button>
     </Card>
     <Skeleton v-if="semanticPending" class="h-36 w-full rounded-xl" />
     <Card v-else-if="semanticResults" class="space-y-3 p-4">
@@ -141,14 +139,12 @@ function changeStatus(event: Event) {
       </p>
       <p v-if="!semanticResults.matches.length" class="text-sm text-ink-400">没有相近的知识页</p>
       <ul v-else class="space-y-3">
-        <li v-for="match in semanticResults.matches" :key="match.id">
-          <RouterLink
-            :to="{ name: 'wiki-detail', params: { slug: match.slug } }"
-            class="text-accent-500 underline"
-          >
-            {{ match.title }}
-          </RouterLink>
+        <li v-for="match in semanticResults.matches" :key="match.id" class="rounded-lg border border-ink-800 p-3">
+          <h3 class="break-words font-medium text-ink-100">{{ match.title }}</h3>
           <p v-if="match.symptoms" class="break-words text-sm text-ink-400">{{ match.symptoms }}</p>
+          <div class="mt-3 flex justify-end">
+            <Button size="sm" :to="{ name: 'wiki-detail', params: { slug: match.slug } }" :aria-label="`查看 Wiki：${match.title}`">查看 Wiki</Button>
+          </div>
         </li>
       </ul>
     </Card>
@@ -164,24 +160,15 @@ function changeStatus(event: Event) {
     >
       <template #icon><BookOpen :size="24" /></template>
       <template #action
-        ><RouterLink to="/problems" class="text-sm text-accent-500 underline"
-          >前往问题处理</RouterLink
-        ></template
+        ><Button size="sm" to="/problems"
+          >前往问题处理</Button></template
       >
     </EmptyState>
     <template v-else>
       <div class="grid gap-3 xl:grid-cols-2">
-        <Card v-for="page in data.pages" :key="page.id" class="min-w-0 space-y-3 p-4">
+        <Card v-for="page in data.pages" :key="page.id" class="flex min-w-0 flex-col gap-3 p-4">
           <div class="flex items-start justify-between gap-3">
-            <RouterLink
-              :to="
-                page.status === 'draft'
-                  ? { name: 'wiki-review', params: { id: page.id } }
-                  : { name: 'wiki-detail', params: { slug: page.slug } }
-              "
-              class="min-w-0 break-words font-medium text-accent-500 hover:underline"
-              >{{ page.title || '未命名草稿' }}</RouterLink
-            >
+            <h2 class="min-w-0 break-words font-medium text-ink-100">{{ page.title || '未命名草稿' }}</h2>
             <Badge class="shrink-0">{{ wikiStatusLabels[page.status] }}</Badge>
           </div>
           <p class="break-words text-xs text-ink-400">
@@ -192,6 +179,21 @@ function changeStatus(event: Event) {
             反馈 {{ page.feedback_count }} 条 · 疑似复发 {{ page.recurrence_count }} 条 ·
             {{ new Date(page.updated_at).toLocaleDateString() }} 更新
           </p>
+          <div class="mt-auto flex justify-end pt-1">
+            <Button
+              v-if="page.status === 'draft'"
+              size="sm"
+              variant="primary"
+              :to="{ name: 'wiki-review', params: { id: page.id } }"
+              :aria-label="`审核 Wiki：${page.title || '未命名草稿'}`"
+            >审核 Wiki</Button>
+            <Button
+              v-else
+              size="sm"
+              :to="{ name: 'wiki-detail', params: { slug: page.slug } }"
+              :aria-label="`查看 Wiki：${page.title}`"
+            >查看 Wiki</Button>
+          </div>
         </Card>
       </div>
       <nav
@@ -199,19 +201,15 @@ function changeStatus(event: Event) {
         aria-label="Wiki 分页"
         class="flex items-center justify-end gap-4 text-sm"
       >
-        <RouterLink
+        <Button size="sm"
           v-if="data.page > 1"
-          class="text-accent-500 underline"
           :to="{ query: { ...filters, page: data.page - 1 } }"
-          >上一页</RouterLink
-        >
+          >上一页</Button>
         <span>第 {{ data.page }} 页 · 共 {{ data.total }} 条</span>
-        <RouterLink
+        <Button size="sm"
           v-if="data.page * data.pageSize < data.total"
-          class="text-accent-500 underline"
           :to="{ query: { ...filters, page: data.page + 1 } }"
-          >下一页</RouterLink
-        >
+          >下一页</Button>
       </nav>
     </template>
   </main>

@@ -307,11 +307,10 @@ v-if="canManageAlerts"
                 </div>
                 <div class="mt-2 text-xs text-ink-300">
                   触发依据：{{ a.message }}（指标值 {{ a.value }}）。
-                  <RouterLink
+                  <Button size="sm"
                     :to="{ path: '/problems', query: { dataset: datasetId, alert: a.id } }"
-                    class="ml-1 text-accent-400 underline"
-                    >查看关联评论和问题</RouterLink
-                  >
+                    class="ml-1"
+                    >查看关联评论和问题</Button>
                 </div>
               </div>
             </div>

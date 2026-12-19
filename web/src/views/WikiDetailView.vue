@@ -49,7 +49,7 @@ async function archive() {
 
 <template>
   <div class="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-6">
-    <RouterLink to="/wiki" class="text-sm text-accent-500 underline">返回知识 Wiki</RouterLink>
+    <Button size="sm" to="/wiki">返回知识 Wiki</Button>
     <Skeleton v-if="isPending" class="h-56 w-full" />
     <p v-else-if="error" role="alert" class="text-sm text-red-400">{{ error.message }}</p>
     <template v-else-if="data">
@@ -72,16 +72,15 @@ async function archive() {
         class="rounded-lg border border-amber-700/60 bg-amber-500/5 p-4 text-sm text-amber-400"
       >
         疑似复发 · 已记录 {{ data.page.recurrence_count }} 条反馈
-        <RouterLink :to="wikiSource(data.page)" class="ml-2 underline">查看来源问题</RouterLink>
+        <Button size="sm" :to="wikiSource(data.page)" class="ml-2">查看来源问题</Button>
       </div>
       <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
         <Card class="min-w-0 self-start p-5"><WikiBody :content="data.page.content_md" hide-title /></Card>
         <aside class="min-w-0 space-y-4">
           <Card class="space-y-3 p-4">
             <h2 class="font-medium text-ink-100">来源与指标</h2>
-            <RouterLink :to="wikiSource(data.page)" class="text-sm text-accent-500 underline"
-              >查看来源问题卡片</RouterLink
-            >
+            <Button size="sm" :to="wikiSource(data.page)"
+              >查看来源问题卡片</Button>
             <dl class="space-y-2 text-sm text-ink-300">
               <div class="flex justify-between gap-2">
                 <dt>反馈量</dt>
@@ -122,11 +121,9 @@ async function archive() {
               v-if="data.canManage && data.page.status !== 'archived'"
               class="flex flex-wrap items-center gap-3"
             >
-              <RouterLink
+              <Button size="sm"
                 :to="{ name: 'wiki-review', params: { id: data.page.id } }"
-                class="text-sm text-accent-500 underline"
-                >{{ data.page.status === 'draft' ? '审核草稿' : '编辑知识页' }}</RouterLink
-              >
+                >{{ data.page.status === 'draft' ? '审核草稿' : '编辑知识页' }}</Button>
               <Button
                 v-if="data.page.status === 'published'"
                 size="sm"

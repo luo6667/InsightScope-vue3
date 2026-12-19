@@ -89,7 +89,7 @@ async function confirm(cluster: (typeof clusters.value)[number]) {
       </Button>
       <p v-if="embeddings.isPending.value" role="status" class="text-xs text-ink-400">正在检查向量服务…</p>
       <p v-else-if="!embeddings.ready.value" class="text-xs text-amber-600 dark:text-amber-400">
-        请启用本地向量服务，或在<RouterLink to="/settings" class="underline">模型设置</RouterLink>配置支持 Embeddings 的服务。
+        请启用本地向量服务，或在<Button size="sm" to="/settings">模型设置</Button>配置支持 Embeddings 的服务。
       </p>
       <p v-if="blocked" role="status" class="text-xs text-ink-400">请等待当前问题处理操作结束。</p>
       <p v-else-if="scanned !== undefined" role="status" class="text-xs text-ink-400">
@@ -105,17 +105,16 @@ async function confirm(cluster: (typeof clusters.value)[number]) {
         <ul class="my-3 grid max-h-52 gap-2 overflow-auto text-sm">
           <li v-for="comment in cluster.comments" :key="comment.id" class="rounded-md bg-ink-800/50 p-2">
             <p class="break-words text-ink-300">{{ comment.content }}</p>
-            <RouterLink
+            <Button size="sm"
               :to="{ name: 'data', query: { dataset: datasetId, tab: 'comments', comment: comment.id } }"
-              class="text-xs text-accent-500 underline"
               target="_blank"
               rel="noopener"
-            >查看原评论 #{{ comment.id }}（新标签页）</RouterLink>
+            >查看原评论 #{{ comment.id }}（新标签页）</Button>
           </li>
         </ul>
-        <RouterLink v-if="cluster.problemId" :to="{ name: 'problems', query: { dataset: datasetId, problem: cluster.problemId } }" class="text-sm text-accent-500 underline">
+        <Button size="sm" v-if="cluster.problemId" :to="{ name: 'problems', query: { dataset: datasetId, problem: cluster.problemId } }">
           打开工单 #{{ cluster.problemId }}
-        </RouterLink>
+        </Button>
         <Button v-else size="sm" variant="primary" :disabled="blocked || busy || !cluster.title.trim()" @click="confirm(cluster)">
           {{ saving === cluster.comments[0]!.id ? '正在写入…' : '确认建单' }}
         </Button>

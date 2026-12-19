@@ -118,21 +118,17 @@ function trapFocus(event: KeyboardEvent) {
                 }}
               </p>
               <div class="mt-2 flex flex-wrap gap-3 text-xs text-accent-600 dark:text-accent-400">
-                <RouterLink
+                <Button size="sm"
                   :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: comment.id } }"
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="underline"
-                  >查看原评论</RouterLink
-                >
-                <a
+                  >查看原评论</Button>
+                <Button size="sm"
                   v-if="comment.sourceUrl"
                   :href="comment.sourceUrl"
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="underline"
-                  >外部原文</a
-                >
+                  >外部原文</Button>
               </div>
             </article>
           </template>
@@ -140,13 +136,11 @@ function trapFocus(event: KeyboardEvent) {
         <footer
           class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-ink-800 p-4 text-xs"
         >
-          <RouterLink
+          <Button size="sm"
             :to="{ path: '/problems', query: { dataset: datasetId, problem: problemId } }"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-accent-600 underline dark:text-accent-400"
-            >前往问题处理</RouterLink
-          >
+            >前往问题处理</Button>
           <div class="flex flex-wrap items-center gap-2">
             <span
               >共 {{ data?.total ?? 0 }} 条 · 第 {{ page }} /

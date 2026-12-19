@@ -18,7 +18,7 @@ import RecentComments from '@/components/dashboard/RecentComments.vue'
 import SentimentDimensions from '@/components/dashboard/SentimentDimensions.vue'
 import type { RangeValue } from '@/components/dashboard/types'
 import DatasetPicker from '@/components/DatasetPicker.vue'
-import { EmptyState, PageHeader } from '@/components/ui'
+import { Button, EmptyState, PageHeader } from '@/components/ui'
 import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useComments, useDatasets, useDatasetStats } from '@/composables/useData'
 import { useDemoMode } from '@/composables/useDemoMode'
@@ -140,7 +140,7 @@ const handleSaved = () => {
       >
         <template #icon><Radar :size="28" :stroke-width="1.6" /></template>
         <template #action>
-          <RouterLink class="text-sm text-accent-500 underline" to="/data?tab=import">导入数据</RouterLink>
+          <Button size="sm" to="/data?tab=import">导入数据</Button>
         </template>
       </EmptyState>
     </div>

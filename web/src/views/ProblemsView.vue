@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { onClickOutside } from '@vueuse/core'
-import { ChevronDown, Layers3, Plus } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ChevronDown, CircleCheck, Layers3, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { LocationQueryRaw } from 'vue-router'
-import { useRoute } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 
 import { getWikiForCard } from '@/api/wiki'
 import ConfirmationDialog from '@/components/ConfirmationDialog.vue'
 import DatasetPicker from '@/components/DatasetPicker.vue'
-import ProblemAiAssist from '@/components/problems/ProblemAiAssist.vue'
 import ProblemAlertCard from '@/components/problems/ProblemAlertCard.vue'
 import ProblemCardList from '@/components/problems/ProblemCardList.vue'
 import ProblemClusters from '@/components/problems/ProblemClusters.vue'
@@ -16,13 +15,14 @@ import ProblemCommentPanel from '@/components/problems/ProblemCommentPanel.vue'
 import ProblemDetailPanel from '@/components/problems/ProblemDetailPanel.vue'
 import ProblemQualityPanel from '@/components/problems/ProblemQualityPanel.vue'
 import ProblemWikiPanel from '@/components/problems/ProblemWikiPanel.vue'
-import type { ProblemUpdatePayload } from '@/components/problems/types'
-import { Button, Card, EmptyState, Input, PageHeader } from '@/components/ui'
+import { memberName, problemPriorityLabels, problemStatusLabels, type ProblemTab, type ProblemUpdatePayload } from '@/components/problems/types'
+import { Badge, Button, EmptyState, Input, PageHeader, Select } from '@/components/ui'
 import WorkflowPanel from '@/components/WorkflowPanel.vue'
 import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useDatasets } from '@/composables/useData'
 import { useProblems } from '@/composables/useProblems'
 import { useWorkflow } from '@/composables/useWorkflow'
+import { getCurrentUser } from '@/lib/auth'
 import { analysisRunSchema, firstError } from '@/lib/validation'
 import { useSettingsStore } from '@/stores/settings'
 
@@ -53,14 +53,21 @@ const modelError = computed(() => {
 })
 const workflow = ref<InstanceType<typeof WorkflowPanel> | null>(null)
 const problemDetail = ref<InstanceType<typeof ProblemDetailPanel> | null>(null)
-const aiAssistBusy = ref(false)
-const aiAssistRef = ref<InstanceType<typeof ProblemAiAssist> | null>(null)
 const showClusters = ref(false)
 const aiMenuButton = ref<HTMLButtonElement | null>(null)
 const workflowSection = ref<HTMLElement | null>(null)
+const taskOpen = ref(false)
+const showCreate = ref(false)
+const createForm = ref<HTMLElement | null>(null)
 const wikiPanelRef = ref<InstanceType<typeof ProblemWikiPanel> | null>(null)
 const wikiConfirmation = ref('')
+const deleteConfirmation = ref<{ id: string; title: string; commentCount: number } | null>(null)
+const isAdmin = getCurrentUser()?.role === 'admin'
 const commentPanelRef = ref<InstanceType<typeof ProblemCommentPanel> | null>(null)
+const detailRegion = ref<HTMLElement | null>(null)
+const editing = ref(false)
+const showUnassigned = ref(false)
+const discardDecision = ref<((allowed: boolean) => void) | null>(null)
 
 const canHandle = computed(
   () =>
@@ -84,7 +91,6 @@ const {
   error,
   interactionBusy,
   category,
-  praise,
   selectedComments,
   cards,
   selectedId,
@@ -94,14 +100,12 @@ const {
   unassigned,
   unassignedTotal,
   unassignedPage,
-  assistInputsReady,
   activeTab,
   alertContext,
   newTitle,
   members,
   refreshAll,
   addCard,
-  switchCategory,
   moveComment,
   saveCard,
   dismissRecurrence,
@@ -109,43 +113,133 @@ const {
   unassign,
   batchComments,
   selectCard,
-  handleMerged,
+  removeCard,
 } = useProblems(cardsDatasetId, workflowActive, commentPanelRef)
+
+const currentDetail = computed(() => detail.value?.problem.id === selectedId.value ? detail.value : null)
+const currentCard = computed(() => currentDetail.value?.problem ?? cards.value.find(card => card.id === selectedId.value))
+const detailTitle = computed(() => showUnassigned.value ? '未归类' : currentCard.value?.title ?? '问题详情')
+const detailTab = computed<ProblemTab>({
+  get: () => showUnassigned.value ? 'unassigned' : activeTab.value === 'history' ? 'history' : 'linked',
+  set: value => { activeTab.value = value },
+})
+
+function confirmDiscard() {
+  if (!editing.value || !problemDetail.value?.dirty) return Promise.resolve(true)
+  if (discardDecision.value) return Promise.resolve(false)
+  return new Promise<boolean>(resolve => { discardDecision.value = resolve })
+}
+
+function resolveDiscard(allowed: boolean) {
+  const resolve = discardDecision.value
+  discardDecision.value = null
+  if (allowed) editing.value = false
+  resolve?.(allowed)
+}
+
+onBeforeRouteLeave(confirmDiscard)
+onBeforeRouteUpdate((to, from) => {
+  if (to.query.problem !== from.query.problem || to.query.dataset !== from.query.dataset || to.query.tab !== from.query.tab) {
+    return confirmDiscard()
+  }
+  return true
+})
+
+async function openProblem(id: string) {
+  if (interactionBusy.value && editing.value) return
+  if (showUnassigned.value || selectedId.value !== id) {
+    if (!await confirmDiscard()) return
+    editing.value = false
+    showUnassigned.value = false
+    selectCard(id)
+  }
+  if (window.matchMedia('(max-width: 1023px)').matches) {
+    await nextTick()
+    detailRegion.value?.scrollIntoView({ block: 'start' })
+  }
+}
+
+async function closeEditor() {
+  if (!await confirmDiscard()) return
+  editing.value = false
+}
+
+async function openCreate() {
+  showCreate.value = !showCreate.value
+  if (showCreate.value) {
+    await nextTick()
+    createForm.value?.querySelector('input')?.focus()
+  }
+}
+
+async function createCard() {
+  if (!await confirmDiscard()) return
+  editing.value = false
+  await addCard()
+  if (!newTitle.value.trim()) {
+    showCreate.value = false
+    showUnassigned.value = false
+  }
+}
+
+async function changeDataset(id: string) {
+  if (!await confirmDiscard()) return
+  editing.value = false
+  setDatasetId(id)
+}
+
+async function openUnassigned() {
+  if (showUnassigned.value || !await confirmDiscard()) return
+  editing.value = false
+  showUnassigned.value = true
+  if (window.matchMedia('(max-width: 1023px)').matches) {
+    await nextTick()
+    detailRegion.value?.scrollIntoView({ block: 'start' })
+  }
+}
+
+function selectAssignmentTarget(event: Event) {
+  const id = (event.target as HTMLSelectElement).value
+  selectCard(id, false)
+}
+
+function closeUnassigned() {
+  showUnassigned.value = false
+  const id = selectedId.value || cards.value[0]?.id
+  if (id) selectCard(id, typeof route.query.problem === 'string')
+}
+
+async function generateTriage() {
+  editing.value = true
+  await nextTick()
+  void problemDetail.value?.generateTriage()
+}
 
 const aiActions = computed(() => [
   {
     label: '一键自动分析',
     description: workflow.value?.canRun ? '批量分析未归类评论，自动归类并生成报告。' : '需要分析、问题处理和报告生成权限。',
     disabled: !workflow.value?.canStart,
-    run: () => workflow.value?.start(),
-  },
-  {
-    label: 'AI 整理',
-    description: '生成归类与合并建议，确认后写入。',
-    disabled: !assistInputsReady.value || interactionBusy.value || aiAssistBusy.value,
-    run: () => aiAssistRef.value?.startAssist(),
+    run: () => {
+      taskOpen.value = true
+      workflow.value?.start()
+    },
   },
   {
     label: '语义聚类与工单',
     description: '按语义分组待归类负面评论，确认后生成工单。',
     embedding: true,
-    disabled: interactionBusy.value || aiAssistBusy.value || workflowActive.value,
+    disabled: interactionBusy.value || workflowActive.value,
     run: () => { showClusters.value = true },
-  },
-  {
-    label: '生成 AI 研判草稿',
-    description: selectedId.value ? '依据关联评论拟写研判，核对后可追加到备注。' : '先选择有关联评论的问题卡片。',
-    disabled: !problemDetail.value?.canGenerateTriage(),
-    run: () => problemDetail.value?.generateTriage(),
-  },
-  {
-    label: '生成 Wiki 草稿',
-    description: detail.value?.problem.status === 'resolved' ? '根据处理记录生成待审核知识页。' : '选择已解决的问题后可生成待审核草稿。',
-    disabled: !wikiPanelRef.value?.canGenerate,
-    run: () => wikiPanelRef.value?.generate(),
   },
 ])
 onClickOutside(aiMenu, () => { showAi.value = false })
+watch([datasetId, qualityActive], () => {
+  showUnassigned.value = false
+  editing.value = false
+  showCreate.value = false
+  taskOpen.value = workflowActive.value || route.hash === '#workflow-task'
+})
 watch([datasetId, qualityActive, canHandle], () => {
   showAi.value = false
   showClusters.value = false
@@ -163,14 +257,30 @@ function runAi(action: (typeof aiActions.value)[number]) {
 }
 
 let active = true
-onBeforeUnmount(() => { active = false })
-watch([datasetId, selectedId, canHandle], () => { wikiConfirmation.value = '' })
+onBeforeUnmount(() => { active = false; resolveDiscard(false) })
+watch([datasetId, selectedId, canHandle], () => {
+  wikiConfirmation.value = ''
+  deleteConfirmation.value = null
+})
+watch(() => route.query.problem, id => {
+  if (id) showUnassigned.value = false
+  else editing.value = false
+})
+
+async function confirmDelete() {
+  const card = deleteConfirmation.value
+  deleteConfirmation.value = null
+  if (!isAdmin || !card || !await confirmDiscard()) return
+  await removeCard(card.id)
+}
 
 async function saveProblem(payload: ProblemUpdatePayload) {
   const id = selectedId.value
   const dataset = datasetId.value
   const closed = payload.status === 'resolved' && detail.value?.problem.status !== 'resolved'
-  if (!await saveCard(payload) || !closed || !id || !canHandle.value) return
+  if (!await saveCard(payload) || selectedId.value !== id || datasetId.value !== dataset) return
+  editing.value = false
+  if (!closed || !id || !canHandle.value) return
   try {
     const { page } = await getWikiForCard(id)
     if (active && page === null && selectedId.value === id && datasetId.value === dataset) wikiConfirmation.value = id
@@ -185,19 +295,27 @@ function confirmWiki() {
   if (selectedId.value === id) void wikiPanelRef.value?.generate()
 }
 
-watch([() => route.hash, workflowSection], ([hash, section]) => {
-  if (hash === '#workflow-task') section?.scrollIntoView()
-}, { flush: 'post' })
+watch([() => route.hash, workflowSection], async ([hash, section]) => {
+  if (hash !== '#workflow-task' || !section) return
+  taskOpen.value = true
+  await nextTick()
+  section.scrollIntoView()
+}, { flush: 'post', immediate: true })
+
+watch(workflowActive, (running, previous) => {
+  if (running) taskOpen.value = true
+  else if (previous && route.hash !== '#workflow-task') taskOpen.value = false
+}, { flush: 'post', immediate: true })
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl px-6 py-8">
-    <PageHeader title="问题处理" desc="把相似反馈整理成问题，核对原文并记录处理进展">
-      <template #extra>
+  <div class="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <PageHeader title="问题处理">
+      <template v-if="qualityActive || !datasetId" #extra>
         <DatasetPicker
           :datasets="datasets"
           :dataset-id="datasetId"
-          :on-change="setDatasetId"
+          :on-change="changeDataset"
           :show-count="false"
         />
       </template>
@@ -241,9 +359,6 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
       >
         当前为合成演示数据。评论、处理时间线和改善幅度均为程序生成，不代表真实业务效果。
       </div>
-      <div v-if="error" class="mt-4 rounded-lg border border-red-800 p-3 text-sm text-red-300">
-        {{ error }}
-      </div>
       <ProblemAlertCard
         v-if="alertContext"
         :alert-context="alertContext"
@@ -254,37 +369,36 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
         @assign="assign"
       />
       <p v-if="(canHandle || canAnalyze) && modelError" role="status" class="mt-3 text-xs text-amber-600 dark:text-amber-400">
-        {{ modelError }}。<RouterLink to="/settings" class="underline">前往模型设置</RouterLink>
+        {{ modelError }}。<Button size="sm" to="/settings">前往模型设置</Button>
       </p>
-      <div class="relative mt-5 flex flex-wrap items-center gap-2">
-        <Input
-          v-model="newTitle"
-          class="max-w-xs"
-          placeholder="新问题名称，如 登录后闪退"
-          @keyup.enter="addCard"
-        />
+      <div class="mt-5 flex flex-wrap items-center gap-3">
         <Button
           v-if="canHandle"
-          size="sm"
-          :disabled="interactionBusy || !newTitle.trim()"
-          @click="addCard"
+          variant="primary"
+          :aria-expanded="showCreate"
+          aria-controls="problem-create"
+          :disabled="interactionBusy"
+          @click="openCreate"
           ><Plus :size="14" />创建问题</Button
         >
-        <div v-if="canHandle" ref="aiMenu" @keydown.esc="showAi = false">
+        <Button @click="openUnassigned">未归类（{{ unassignedTotal }}）</Button>
+        <div class="flex flex-wrap items-center gap-3 sm:ml-auto">
+        <div v-if="canHandle" ref="aiMenu" class="relative" @keydown.esc="showAi = false">
           <button
             ref="aiMenuButton"
             type="button"
-            class="flex h-8 items-center gap-1 rounded-lg border border-ink-700 px-3 text-sm text-ink-100 focus-visible:outline-2 focus-visible:outline-accent-500"
+            aria-label="AI"
+            class="flex h-9 items-center gap-1.5 rounded-lg border border-ink-700 px-3 text-sm text-ink-100 focus-visible:outline-2 focus-visible:outline-accent-500"
             :aria-expanded="showAi"
             aria-controls="problem-ai-actions"
             @click="showAi = !showAi"
           >
-            AI <ChevronDown :size="14" />
+            <Sparkles :size="15" />批量 AI <ChevronDown :size="14" />
           </button>
           <div
             v-show="showAi"
             id="problem-ai-actions"
-            class="absolute left-0 top-full z-30 mt-2 w-full max-w-xs space-y-1 rounded-xl border border-ink-700 bg-ink-900 p-2 shadow-xl"
+            class="absolute top-full left-0 z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] space-y-1 rounded-xl border border-ink-700 bg-ink-900 p-2 shadow-xl sm:right-0 sm:left-auto"
             @keydown.esc.stop="showAi = false"
           >
             <button
@@ -302,48 +416,79 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
             </button>
           </div>
         </div>
+        <div class="flex flex-wrap items-center gap-2 text-sm text-ink-400 sm:border-l sm:border-ink-800 sm:pl-3">
+          <template v-if="workflow?.summary">
+            <CircleCheck v-if="workflow.summary === '已完成'" :size="17" class="text-emerald-600 dark:text-emerald-400" />
+            <span>分析{{ workflow.summary }}</span>
+          </template>
+          <Button size="sm" type="button" aria-controls="workflow-task" :aria-expanded="taskOpen" class="rounded px-1 py-1 font-medium focus-visible:outline-2" @click="taskOpen = !taskOpen">
+            {{ taskOpen ? '收起任务' : workflow?.summary === '已完成' ? '查看结果' : '查看任务' }}
+          </Button>
+        </div>
+        </div>
       </div>
-      <section id="workflow-task" ref="workflowSection" aria-label="分析任务" class="scroll-mt-4">
+      <form v-show="showCreate && canHandle" id="problem-create" ref="createForm" class="mt-3 flex flex-wrap items-center gap-2" @submit.prevent="createCard" @keydown.esc="showCreate = false">
+        <Input v-model="newTitle" aria-label="新问题名称" class="max-w-xs" placeholder="新问题名称，如 登录后闪退" />
+        <Button type="submit" size="sm" variant="primary" :disabled="interactionBusy || !newTitle.trim()">保存问题</Button>
+        <Button type="button" size="sm" variant="ghost" @click="showCreate = false">取消</Button>
+      </form>
+      <section v-show="taskOpen" id="workflow-task" ref="workflowSection" aria-label="分析任务" class="scroll-mt-4">
         <WorkflowPanel ref="workflow" :dataset-id="datasetId" external-start />
       </section>
       <ProblemClusters
         v-if="canHandle && showClusters"
         :dataset-id="datasetId"
-        :blocked="interactionBusy || aiAssistBusy || workflowActive"
+        :blocked="interactionBusy || workflowActive"
         :on-refresh="() => refreshAll(false)"
         @close="closeClusters"
       />
-      <ProblemAiAssist
-        ref="aiAssistRef"
-        :dataset-id="datasetId"
-        :cards="cards"
-        :unassigned="unassigned"
-        :assist-inputs-ready="assistInputsReady"
-        :interaction-busy="interactionBusy"
-        :workflow-active="workflowActive"
-        :can-handle="canHandle"
-        :on-refresh="() => refreshAll(false)"
-        @update:busy="aiAssistBusy = $event"
-        @merged="handleMerged"
-      />
-      <div class="mt-4 grid gap-4 lg:grid-cols-[290px_minmax(0,1fr)]">
+      <div class="mt-5 grid items-start gap-3 lg:grid-cols-[minmax(260px,28%)_minmax(0,1fr)]">
         <ProblemCardList
-          :category="category"
+          :key="datasetId"
           :cards="cards"
-          :praise="praise"
-          :selected-id="selectedId"
+          :selected-id="!showUnassigned ? selectedId : ''"
           :members="members"
-          @switch-category="switchCategory"
-          @select-card="selectCard"
-        />
-        <div class="space-y-4">
-          <Card class="p-5 lg:min-h-[470px]">
+          @select-card="openProblem"
+        >
+          <DatasetPicker :datasets="datasets" :dataset-id="datasetId" :on-change="changeDataset" :show-count="false" class-name="min-w-0 flex-1" />
+        </ProblemCardList>
+        <section ref="detailRegion" aria-labelledby="problem-detail-title" class="min-w-0 scroll-mt-4 rounded-xl border border-ink-800 bg-ink-900 lg:min-h-[min(75vh,700px)]">
+            <header class="space-y-3 border-b border-ink-800 px-4 py-5 sm:px-6">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <h2 id="problem-detail-title" class="min-w-0 break-words text-2xl font-semibold tracking-tight text-ink-100">{{ detailTitle }}</h2>
+                <Button v-if="showUnassigned" type="button" size="sm" variant="ghost" aria-label="关闭未归类" @click="closeUnassigned">
+                  <X :size="18" />
+                </Button>
+                <div v-else-if="currentDetail && (canHandle || isAdmin)" class="flex max-w-full flex-wrap justify-end gap-2">
+                  <Button v-if="canHandle && !editing && currentDetail.problem.commentCount && !modelError" size="sm" :disabled="interactionBusy" @click="generateTriage"><Sparkles :size="14" />生成研判草稿</Button>
+                  <div class="flex gap-2">
+                    <Button v-if="canHandle && !editing" size="sm" :disabled="interactionBusy" @click="editing = true"><Pencil :size="14" />编辑</Button>
+                    <Button v-else-if="editing" size="sm" :disabled="interactionBusy" @click="closeEditor">退出编辑</Button>
+                    <Button v-if="isAdmin" size="sm" variant="danger" :disabled="interactionBusy" @click="deleteConfirmation = currentDetail.problem"><Trash2 :size="14" aria-hidden="true" />删除卡片</Button>
+                  </div>
+                </div>
+              </div>
+              <div v-if="!showUnassigned && currentCard" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-400">
+                <Badge>{{ problemStatusLabels[currentCard.status] }}</Badge>
+                <span class="border-l border-ink-800 pl-3">优先级 <Badge>{{ problemPriorityLabels[currentCard.priority] }}</Badge></span>
+                <span class="border-l border-ink-800 pl-3">负责人 <Badge>{{ memberName(members, currentCard.assigneeId) }}</Badge></span>
+              </div>
+            </header>
+            <div class="space-y-5 p-4 sm:p-6">
+              <p v-if="error" role="alert" class="rounded-lg border border-red-800 p-3 text-sm text-red-600 dark:text-red-300">{{ error }}</p>
+              <label v-if="showUnassigned && canHandle && cards.length" class="block max-w-xs text-sm text-ink-400">
+                归入问题
+                <Select class="mt-1" :model-value="selectedId" :disabled="interactionBusy" @change="selectAssignmentTarget">
+                  <option value="">选择目标问题</option>
+                  <option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option>
+                </Select>
+              </label>
             <ProblemDetailPanel
-              v-if="detail && category === 'problem'"
+              v-if="editing && !showUnassigned && currentDetail"
               ref="problemDetail"
               :dataset-id="datasetId"
               :selected-id="selectedId"
-              :detail="detail"
+              :detail="currentDetail"
               :form-version="detailFormVersion"
               :members="members"
               :can-handle="canHandle"
@@ -352,25 +497,23 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
               @save="saveProblem"
               @dismiss-recurrence="dismissRecurrence"
             />
-            <ProblemWikiPanel
-              v-if="detail && category === 'problem' && detail.problem.id === selectedId"
-              :key="selectedId"
-              ref="wikiPanelRef"
-              :card-id="selectedId"
-              :resolved="detail.problem.status === 'resolved'"
-              :can-handle="canHandle"
-              :disabled="interactionBusy || workflowActive"
-            />
+            <p v-if="!editing && !showUnassigned && currentCard?.recurrenceAt" role="status" class="rounded-lg border border-amber-700/50 p-3 text-sm text-amber-600 dark:text-amber-400">
+              修复后出现新增同类负面反馈，请核查。
+              <Button size="sm" v-if="currentCard.recurrenceCommentId" :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: currentCard.recurrenceCommentId } }">查看证据</Button>
+            </p>
+            <p v-if="!showUnassigned && !currentDetail && !error" role="status" class="text-sm text-ink-400">{{ currentCard ? '正在加载关联反馈…' : '请选择一张问题卡片。' }}</p>
             <ProblemCommentPanel
+              v-if="showUnassigned || currentDetail"
               ref="commentPanelRef"
-              v-model:active-tab="activeTab"
+              v-model:active-tab="detailTab"
               v-model:detail-page="detailPage"
               v-model:unassigned-page="unassignedPage"
               v-model:selected-comments="selectedComments"
               :dataset-id="datasetId"
               :category="category"
               :selected-id="selectedId"
-              :detail="detail"
+              :detail="showUnassigned ? null : currentDetail"
+              :tab-scope="showUnassigned ? 'unassigned' : 'problem'"
               :cards="cards"
               :unassigned="unassigned"
               :unassigned-total="unassignedTotal"
@@ -382,9 +525,37 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
               @move-comment="moveComment"
               @batch="batchComments"
             />
-          </Card>
-        </div>
+            <ProblemWikiPanel
+              v-if="!showUnassigned && currentDetail"
+              :key="selectedId"
+              ref="wikiPanelRef"
+              :card-id="selectedId"
+              :resolved="currentDetail.problem.status === 'resolved'"
+              :can-handle="canHandle"
+              :disabled="interactionBusy || workflowActive"
+            />
+            </div>
+        </section>
       </div>
+      <ConfirmationDialog
+        v-if="discardDecision"
+        title="放弃未保存的修改？"
+        message="确认后，本次编辑内容将丢失。"
+        confirm-label="放弃修改"
+        :on-confirm="() => resolveDiscard(true)"
+        :on-cancel="() => resolveDiscard(false)"
+      />
+      <ConfirmationDialog
+        v-if="deleteConfirmation"
+        title="删除问题卡片？"
+        :message="deleteConfirmation.commentCount
+          ? `确认删除「${deleteConfirmation.title}」？${deleteConfirmation.commentCount} 条关联评论将退回未归类，原文和分析结果会保留。`
+          : `确认删除「${deleteConfirmation.title}」？此操作无法撤销。`"
+        confirm-label="确认删除卡片"
+        danger
+        :on-confirm="confirmDelete"
+        :on-cancel="() => deleteConfirmation = null"
+      />
       <ConfirmationDialog
         v-if="wikiConfirmation"
         title="生成 Wiki 草稿？"

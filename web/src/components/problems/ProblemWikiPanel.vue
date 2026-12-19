@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { generateWiki, getWikiForCard } from '@/api/wiki'
+import { Button } from '@/components/ui'
 import { errMsg } from '@/lib/errors'
 import { useSettingsStore } from '@/stores/settings'
 
@@ -63,23 +64,21 @@ defineExpose({ generate, canGenerate })
   >
     <h3 class="text-sm font-medium text-ink-100">知识沉淀</h3>
     <p v-if="isPending" class="text-xs text-ink-400">正在查询知识页…</p>
-    <RouterLink
+    <Button size="sm"
       v-else-if="page?.status === 'published'"
       :to="{ name: 'wiki-detail', params: { slug: page.slug } }"
-      class="text-sm text-accent-500 underline"
-      >已发布 · 查看知识页</RouterLink
-    >
+      >已发布 · 查看知识页</Button>
     <p v-else-if="page?.status === 'archived'" class="text-xs text-ink-400">知识页已归档</p>
-    <RouterLink
+    <Button size="sm"
       v-else-if="page?.status === 'draft' && canHandle"
       :to="{ name: 'wiki-review', params: { id: page.id } }"
-      class="text-sm text-accent-500 underline"
     >
       {{ page.generation_status === 'generating' ? '正在生成 · 查看进度' : '待审核 · 打开草稿' }}
-    </RouterLink>
+    </Button>
     <p v-else-if="error" role="alert" class="text-xs text-red-400">{{ error.message }}</p>
     <p v-else-if="busy" role="status" class="text-xs text-ink-400">正在提交…</p>
     <p v-else class="text-xs text-ink-400">暂无已发布的知识页</p>
+    <Button v-if="canGenerate" size="sm" @click="generate">生成 Wiki 草稿</Button>
     <p v-if="generationError" role="alert" class="text-xs text-red-400">{{ generationError }}</p>
   </section>
 </template>

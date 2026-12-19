@@ -322,11 +322,9 @@ const historyTitle = computed(() => {
     </EmptyState>
     <p v-if="datasetId && workflowActive" class="mt-4 text-xs text-amber-500">
       自动流程尚未结束，单独生成的报告仅反映当前已保存的数据。
-      <RouterLink
+      <Button size="sm"
         :to="{ name: 'problems', query: { dataset: datasetId }, hash: '#workflow-task' }"
-        class="underline"
-        >查看任务</RouterLink
-      >
+        >查看任务</Button>
     </p>
 
     <Card
@@ -374,24 +372,18 @@ const historyTitle = computed(() => {
           :key="`${reference.problemId}:${reference.commentId}`"
           class="mt-2 flex flex-wrap gap-2 text-xs"
         >
-          <RouterLink
+          <Button size="sm"
             :to="{ path: '/problems', query: { dataset: datasetId, problem: reference.problemId } }"
-            class="text-accent-400 underline"
-            >问题卡片</RouterLink
-          >
-          <RouterLink
+            >问题卡片</Button>
+          <Button size="sm"
             :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: reference.commentId } }"
-            class="text-accent-400 underline"
-            >评论 #{{ reference.commentId }}</RouterLink
-          >
-          <a
+            >评论 #{{ reference.commentId }}</Button>
+          <Button size="sm"
             v-if="reference.sourceUrl"
             :href="reference.sourceUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-accent-400 underline"
-            >外部原文</a
-          >
+            >外部原文</Button>
           <span class="text-ink-400">{{ reference.content }}</span>
         </div>
       </div>
@@ -425,7 +417,7 @@ const historyTitle = computed(() => {
           v-if="canGenerate && !settings.apiKey"
           class="mt-3 rounded-lg border border-amber-600/50 bg-amber-100 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/25 dark:text-amber-300"
         >
-          尚未配置 API key。<RouterLink to="/settings" class="underline">前往模型设置</RouterLink>
+          尚未配置 API key。<Button size="sm" to="/settings">前往模型设置</Button>
         </div>
         <div v-if="weeklyError" role="alert" class="mt-3 text-xs text-red-600 dark:text-red-400">{{ weeklyError }}</div>
 
@@ -460,7 +452,7 @@ const historyTitle = computed(() => {
               :content="activeHistory ? activeHistory.content : report"
             />
             <nav v-if="reportReferences.length" aria-label="报告原文依据" class="mt-4 flex flex-wrap gap-3 border-t border-ink-800 pt-3 text-xs">
-              <RouterLink v-for="id in reportReferences" :key="id" :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: id } }" class="text-accent-500 underline">查看评论 #{{ id }}</RouterLink>
+              <Button size="sm" v-for="id in reportReferences" :key="id" :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: id } }">查看评论 #{{ id }}</Button>
             </nav>
           </div>
         </Card>

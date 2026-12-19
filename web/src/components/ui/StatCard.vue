@@ -17,7 +17,10 @@ const props = withDefaults(
     :transition="{ duration: 0.3 }"
     class="rounded-xl border border-ink-800 bg-ink-900 px-4 py-3"
   >
-    <div class="text-xs font-medium uppercase tracking-wider text-ink-400">{{ props.label }}</div>
+    <div class="flex flex-wrap items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-ink-400">
+      <slot name="icon" />
+      {{ props.label }}
+    </div>
     <div class="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight" :class="props.accentCls">
       <slot>{{ props.value }}</slot>
     </div>

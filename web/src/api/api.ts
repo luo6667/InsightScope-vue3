@@ -66,6 +66,16 @@ export const getComment = (datasetId: string, commentId: string) =>
   }))
 export const listProblems = (datasetId: string) =>
   get<{ problems: ProblemCard[] }>(`/datasets/${datasetId}/problems`).then((r) => r.problems)
+export async function deleteProblem(datasetId: string, id: string) {
+  try {
+    await del<void>(`/datasets/${encodeURIComponent(datasetId)}/problems/${encodeURIComponent(id)}`)
+  } catch (cause) {
+    if (cause instanceof Error && cause.message === '接口不存在') {
+      throw new Error('当前连接的 API 不支持删除问题卡片，请确认已启动新版后端。')
+    }
+    throw cause
+  }
+}
 export const getProblemComparison = (datasetId: string, problemId: string, params: Record<string, string>) =>
   get<ProblemComparison>(`/datasets/${datasetId}/problems/${problemId}/comparison`, params)
 export const createProblem = (datasetId: string, title: string) =>

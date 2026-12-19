@@ -7,7 +7,7 @@ import DatasetComments from '@/components/data/DatasetComments.vue'
 import DatasetImport from '@/components/data/DatasetImport.vue'
 import DatasetOverview from '@/components/data/DatasetOverview.vue'
 import DatasetPicker from '@/components/DatasetPicker.vue'
-import { EmptyState, PageHeader } from '@/components/ui'
+import { Button, EmptyState, PageHeader } from '@/components/ui'
 import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useDatasets } from '@/composables/useData'
 import { getCurrentUser } from '@/lib/auth'
@@ -39,14 +39,17 @@ function tabLink(tab: DataTab) {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl px-2 py-6 sm:px-6 sm:py-8">
+  <div
+    class="mx-auto max-w-6xl px-2 py-6 sm:px-6 sm:py-8"
+    :class="{ 'flex h-full flex-col': activeTab === 'comments' }"
+  >
     <PageHeader title="数据">
       <template #extra>
         <DatasetPicker :datasets="datasets" :dataset-id="selectedId" :on-change="setDatasetId" />
       </template>
     </PageHeader>
 
-    <nav aria-label="数据标签" class="mt-4 flex gap-2 border-b border-ink-800">
+    <nav aria-label="数据标签" class="mt-4 flex shrink-0 gap-2 border-b border-ink-800">
       <RouterLink
         v-for="tab in visibleTabs"
         :key="tab.id"
@@ -69,15 +72,13 @@ function tabLink(tab: DataTab) {
       </RouterLink>
     </nav>
 
-    <div class="mt-6">
+    <div class="mt-6" :class="{ 'min-h-0 flex-1': activeTab === 'comments' }">
       <DatasetOverview v-if="activeTab === 'overview'" :dataset-id="selectedId">
         <template #import-action>
-          <RouterLink
+          <Button size="sm"
             v-if="isAdmin"
             :to="tabLink('import')"
-            class="text-sm text-accent-500 underline"
-            >去导入</RouterLink
-          >
+            >去导入</Button>
         </template>
       </DatasetOverview>
       <KeepAlive>

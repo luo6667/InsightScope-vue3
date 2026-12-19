@@ -136,6 +136,7 @@ func (s Server) Router() *gin.Engine {
 	api.GET("/datasets/:id/problems/:problemId", s.getProblem)
 	api.GET("/datasets/:id/problems/:problemId/comparison", s.problemComparison)
 	api.PATCH("/datasets/:id/problems/:problemId", s.updateProblem)
+	api.DELETE("/datasets/:id/problems/:problemId", s.requireAdmin, s.deleteProblem)
 	api.POST("/datasets/:id/problems/:problemId/recurrence/dismiss", s.dismissRecurrence)
 	api.POST("/datasets/:id/problems/:problemId/comments", s.assignProblemComment)
 	api.POST("/datasets/:id/problems/:problemId/comments/batch", s.batchProblemComments)

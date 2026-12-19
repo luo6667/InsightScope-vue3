@@ -49,6 +49,7 @@ async function mockData(page: Page, role: 'admin' | 'member', permissions: strin
     if (path.endsWith('/comments'))
       return route.fulfill({ json: { comments: [], total: 0, page: 1 } })
     if (path.endsWith('/import-jobs')) return route.fulfill({ json: { jobs: [] } })
+    if (path.endsWith('/import-batches')) return route.fulfill({ json: { batches: [] } })
     if (path.endsWith('/analysis')) return route.fulfill({ json: { job: null } })
     if (path.endsWith('/problems')) return route.fulfill({ json: { problems: [] } })
     if (path.endsWith('/problems/unassigned'))
@@ -57,6 +58,52 @@ async function mockData(page: Page, role: 'admin' | 'member', permissions: strin
     return route.fulfill({ json: {} })
   })
 }
+
+test('dataset overview shows analysis counts and links to real import batches', async ({ page }, testInfo) => {
+  await mockData(page, 'admin', ['view', 'append_import'])
+  await page.addInitScript(() => localStorage.setItem('insight-theme', 'light'))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.route('**/api/datasets', route => route.fulfill({ json: {
+    datasets: [{ ...dataset, name: '平台test', commentCount: 7, analyzedCount: 7, permissions: ['view', 'append_import'] }, otherDataset],
+  } }))
+  await page.route('**/api/datasets/7/import-batches', route => route.fulfill({ json: {
+    batches: [{ id: '42', fileName: '验收样例.csv', addedCount: 7, skippedCount: 0, failedCount: 0, createdAt: '2026-12-19T06:30:00Z' }],
+  } }))
+  await page.goto('/data?dataset=7')
+  const metrics = page.getByRole('region', { name: '评论分析统计' })
+  await expect(metrics).toContainText(/评论总量\s*7/)
+  await expect(metrics).toContainText(/已分析\s*7/)
+  await expect(metrics).toContainText(/未分析\s*0/)
+  await expect(page.getByRole('link', { name: '查看评论' })).toHaveAttribute('href', '/data?tab=comments&dataset=7')
+  await expect(page.getByText('验收样例.csv')).toBeVisible()
+  await expect(page.getByText('新增 7 条')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('dataset-overview-a.png') })
+  await page.getByRole('link', { name: '查看导入记录' }).click()
+  await expect(page).toHaveURL(/\/data\?tab=import&dataset=7#import-history$/)
+  const history = page.getByRole('dialog', { name: '导入记录', exact: true })
+  await expect(history.getByText('验收样例.csv')).toBeVisible()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(history).toBeHidden()
+  await expect(page).toHaveURL(/\/data\?tab=import&dataset=7$/)
+  const historyButton = page.getByRole('button', { name: '导入记录', exact: true })
+  const fieldsButton = page.getByRole('button', { name: '导入字段说明' })
+  expect((await historyButton.boundingBox())!.x).toBeGreaterThan((await fieldsButton.boundingBox())!.x)
+  await page.screenshot({ path: testInfo.outputPath('import-history-button.png') })
+  await historyButton.click()
+  await expect(history.getByText('验收样例.csv')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('import-history-dialog.png') })
+  await page.keyboard.press('Escape')
+  await expect(historyButton).toBeFocused()
+  await expect(history).toBeHidden()
+  await page.goBack()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('.el-select__wrapper').click()
+  await page.getByRole('option', { name: /应用反馈/ }).click()
+  await expect(metrics).toContainText(/未分析\s*1/)
+  await expect(page.getByText('验收样例.csv')).toHaveCount(0)
+  await expect(page.getByText('暂无导入批次记录。')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
 
 test('legacy data links preserve queries and anchors, and mobile navigation restores the active dataset and tab', async ({
   page,
@@ -281,13 +328,20 @@ test('comments keep server filtering, paging, and virtual scrolling in the data 
   await page.getByLabel('每页显示条数').selectOption('50')
   await expect(page.getByRole('button', { name: /^测试评论 1 / })).toBeVisible()
   await expect(page.getByRole('button', { name: /^测试评论 50 / })).toHaveCount(0)
-  await page
+  const list = page
     .locator('.overscroll-contain')
     .filter({ has: page.getByRole('button', { name: /^测试评论 1 / }) })
-    .evaluate((el) => {
-      el.scrollTop = el.scrollHeight
-    })
+  const scrollState = () =>
+    page.evaluate(() => ({
+      overflow: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+      scrollY: window.scrollY,
+    }))
+  await expect.poll(scrollState).toEqual({ overflow: 0, scrollY: 0 })
+  await list.hover()
+  await page.mouse.wheel(0, 10000)
   await expect(page.getByRole('button', { name: /^测试评论 50 / })).toBeVisible()
+  await page.mouse.wheel(0, 1000)
+  await expect.poll(scrollState).toEqual({ overflow: 0, scrollY: 0 })
   await page.getByRole('button', { name: '下一页' }).click()
   await expect(page.getByRole('button', { name: /^测试评论 51 / })).toBeVisible()
   const filtered = page.waitForRequest((request) => {
@@ -306,6 +360,18 @@ test('comments keep server filtering, paging, and virtual scrolling in the data 
     .selectOption('neg')
   await filtered
   await expect(page.getByRole('button', { name: /筛选后的物流评论/ })).toBeVisible()
+  const search = page.getByPlaceholder('搜索评论内容，如 闪退、客服…')
+  const pageSize = page.getByLabel('每页显示条数')
+  const summary = page.getByText('第 1 / 1 页', { exact: true })
+  const searchBox = (await search.boundingBox())!
+  for (const control of [pageSize, summary]) {
+    const box = (await control.boundingBox())!
+    expect(Math.abs(box.y + box.height / 2 - searchBox.y - searchBox.height / 2)).toBeLessThan(2)
+  }
+  await page.setViewportSize({ width: 390, height: 600 })
+  await expect(pageSize).toBeInViewport()
+  await expect(page.getByRole('button', { name: /筛选后的物流评论/ })).toBeInViewport()
+  await expect.poll(scrollState).toEqual({ overflow: 0, scrollY: 0 })
 })
 
 test('a completed CSV batch can start analysis and reopen the same task on the problem page', async ({

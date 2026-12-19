@@ -10,12 +10,13 @@ import {
   FileDown,
   FileSpreadsheet,
   FileUp,
+  History,
   Info,
   MessagesSquare,
   Radio,
 } from 'lucide-vue-next'
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import {
@@ -25,6 +26,7 @@ import {
   listScenarios,
 } from '@/api/api'
 import { http } from '@/api/client'
+import ImportBatchHistory from '@/components/data/ImportBatchHistory.vue'
 import ImportFieldsModal from '@/components/ImportFieldsModal.vue'
 import { Button, Card, Field, Input, Select, Textarea } from '@/components/ui'
 import { fieldCls } from '@/components/ui/field'
@@ -41,6 +43,7 @@ import { feedImportSchema, firstError, pasteImportSchema } from '@/lib/validatio
 const props = defineProps<{ datasetId: string }>()
 const invalidate = useInvalidateDataset()
 const router = useRouter()
+const route = useRoute()
 const isAdmin = getCurrentUser()?.role === 'admin'
 const demoMode = useDemoMode()
 const showScenarios = computed(() => isAdmin && demoMode.value)
@@ -115,6 +118,31 @@ const asyncHistory = ref<ImportJob[]>([])
 const selectedImportTarget = computed(() => importedDatasets.value.find((d) => d.id === props.datasetId)?.id)
 const defaultImportTarget = () => selectedImportTarget.value ?? (isAdmin ? 'new' : importedDatasets.value[0]?.id ?? '')
 const asyncTarget = ref(defaultImportTarget())
+const historyDatasetId = computed(() => selectedImportTarget.value ?? (asyncTarget.value === 'new' ? '' : asyncTarget.value))
+const historyDatasetName = computed(() => datasets.value?.find(row => row.id === historyDatasetId.value)?.name)
+const historyDialog = ref<HTMLDialogElement | null>(null)
+const historyOpen = ref(false)
+
+function openImportHistory() {
+  if (!historyDialog.value || historyDialog.value.open) return
+  historyOpen.value = true
+  historyDialog.value.showModal()
+}
+
+function hideImportHistory() {
+  historyOpen.value = false
+  historyDialog.value?.close()
+}
+
+function closeImportHistory() {
+  hideImportHistory()
+  if (route.hash === '#import-history') void router.replace({ query: route.query, hash: '' })
+}
+
+watch([() => route.name, () => route.query.tab, () => route.hash, historyDialog], ([name, tab, hash]) => {
+  if (name === 'data' && tab === 'import' && hash === '#import-history') openImportHistory()
+  else hideImportHistory()
+}, { immediate: true, flush: 'post' })
 watch(selectedImportTarget, () => { asyncTarget.value = defaultImportTarget() })
 watch(importedDatasets, (list) => {
   if (asyncTarget.value !== 'new' && !list.some((d) => d.id === asyncTarget.value)) {
@@ -182,9 +210,12 @@ const pollImportJob = async () => {
     const { data } = await http.get<{ job: ImportJob }>(`/import-jobs/${asyncJob.value.id}`)
     asyncJob.value = data.job
     if (data.job.status === 'succeeded') invalidate.datasets()
-    if (['succeeded', 'failed', 'cancelled'].includes(data.job.status) && importPoll) {
-      clearInterval(importPoll); importPoll = null
-      if (data.job.status === 'succeeded') toast.success(`导入完成，新增 ${data.job.addedCount} 条`)
+    if (['succeeded', 'failed', 'cancelled'].includes(data.job.status)) {
+      if (data.job.datasetId) invalidate.importBatches(data.job.datasetId)
+      if (importPoll) {
+        clearInterval(importPoll); importPoll = null
+        if (data.job.status === 'succeeded') toast.success(`导入完成，新增 ${data.job.addedCount} 条`)
+      }
     }
   } catch (error) { asyncError.value = errMsg(error) }
 }
@@ -257,10 +288,14 @@ const closeFields = () => {
 
 <template>
   <div>
-    <Button variant="outline" size="sm" @click="showFields = true">
-      <Info :size="14" />
-      导入字段说明
-    </Button>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <Button variant="outline" size="sm" @click="showFields = true">
+        <Info :size="14" />导入字段说明
+      </Button>
+      <Button size="sm" aria-haspopup="dialog" aria-controls="import-history" :aria-expanded="historyOpen" @click="openImportHistory">
+        <History :size="15" aria-hidden="true" />导入记录
+      </Button>
+    </div>
 
     <h2 v-if="showScenarios" class="mt-8 flex items-center gap-2 text-sm font-medium text-ink-200">
       <FileUp :size="15" class="text-accent-600 dark:text-accent-400" />
@@ -384,10 +419,10 @@ const closeFields = () => {
         <div class="mt-2 h-2 overflow-hidden rounded bg-ink-800"><div class="h-full bg-accent-500 transition-all" :style="{ width: `${asyncJob.totalCount ? Math.round(asyncJob.processedCount / asyncJob.totalCount * 100) : 0}%` }"></div></div>
         <div class="mt-2">新增 {{ asyncJob.addedCount }} · 重复跳过 {{ asyncJob.skippedCount }} · 无效 {{ asyncJob.failedCount }}</div>
         <div v-if="asyncJob.errorMessage" class="mt-2 text-red-400">{{ asyncJob.errorMessage }}</div>
-        <div class="mt-3 flex gap-2"><Button v-if="['pending', 'running'].includes(asyncJob.status)" size="sm" variant="outline" @click="cancelAsync">取消任务</Button><Button v-if="['failed', 'cancelled'].includes(asyncJob.status)" size="sm" @click="retryAsync">重试</Button><RouterLink v-if="asyncJob.status === 'succeeded'" :to="`/problems?dataset=${asyncJob.datasetId}`" class="text-accent-400 underline">查看问题卡片</RouterLink></div>
+        <div class="mt-3 flex gap-2"><Button v-if="['pending', 'running'].includes(asyncJob.status)" size="sm" variant="outline" @click="cancelAsync">取消任务</Button><Button v-if="['failed', 'cancelled'].includes(asyncJob.status)" size="sm" @click="retryAsync">重试</Button><Button size="sm" v-if="asyncJob.status === 'succeeded'" :to="`/problems?dataset=${asyncJob.datasetId}`">查看问题卡片</Button></div>
       </div>
       <WorkflowPanel v-if="asyncJob?.status === 'succeeded' && asyncJob.datasetId" :dataset-id="asyncJob.datasetId" />
-      <div v-if="asyncHistory.length" class="text-xs text-ink-400">最近导入任务：<button v-for="item in asyncHistory" :key="item.id" class="ml-2 text-accent-400 underline" @click="showAsyncHistory(item)">#{{ item.id }} {{ item.status }}</button></div>
+      <div v-if="asyncHistory.length" class="text-xs text-ink-400">最近导入任务：<Button size="sm" type="button" v-for="item in asyncHistory" :key="item.id" class="ml-2" @click="showAsyncHistory(item)">#{{ item.id }} {{ item.status }}</Button></div>
       <div v-if="asyncError" role="alert" class="text-xs text-red-400">{{ asyncError }}</div>
     </Card>
 
@@ -426,5 +461,26 @@ const closeFields = () => {
     </div>
 
     <ImportFieldsModal :open="showFields" :on-close="closeFields" />
+    <Teleport to="body">
+      <dialog
+        id="import-history"
+        ref="historyDialog"
+        aria-labelledby="import-history-title"
+        class="m-auto max-h-[85dvh] w-[min(92vw,640px)] max-w-none overflow-y-auto rounded-xl border border-ink-700 bg-ink-900 p-4 text-ink-100 shadow-xl backdrop:bg-black/60 sm:p-5"
+        @cancel.prevent="closeImportHistory"
+      >
+        <header class="mb-4 flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h2 id="import-history-title" class="flex items-center gap-2 text-base font-semibold">
+              <History :size="17" aria-hidden="true" class="text-accent-600 dark:text-accent-400" />导入记录
+            </h2>
+            <p v-if="historyDatasetName" class="mt-1 break-words text-sm text-ink-400">{{ historyDatasetName }}</p>
+          </div>
+          <Button type="button" size="sm" autofocus @click="closeImportHistory">关闭</Button>
+        </header>
+        <ImportBatchHistory v-if="historyOpen && historyDatasetId" :dataset-id="historyDatasetId" />
+        <p v-else-if="historyOpen" class="rounded-lg bg-ink-850 p-3 text-sm text-ink-400">选择已有的导入数据集后，可查看批次记录。</p>
+      </dialog>
+    </Teleport>
   </div>
 </template>

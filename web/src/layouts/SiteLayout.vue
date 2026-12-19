@@ -53,6 +53,7 @@ const nav: NavItem[] = [
 ]
 
 const route = useRoute()
+const isCommentsTab = computed(() => route.name === 'data' && route.query.tab === 'comments')
 const { theme, toggleTheme } = useTheme()
 const currentUser = ref(getCurrentUser())
 const syncUser = () => {
@@ -239,9 +240,13 @@ const isActive = (to: string) => route.path === to || (to === '/wiki' && route.p
     </nav>
 
     <!-- 内容区（路由切换淡入，key=当前路径，对应 React 版 key={pathname}） -->
-    <main class="px-4 pb-24 pt-2 sm:px-6 lg:pl-72 lg:pb-6">
+    <main
+      class="px-4 pb-24 pt-2 sm:px-6 lg:pl-72 lg:pb-6"
+      :class="{ 'h-dvh overflow-clip': isCommentsTab }"
+    >
       <motion.div
         :key="route.path"
+        :class="{ 'h-full': isCommentsTab }"
         :initial="{ opacity: 0, y: 8 }"
         :animate="{ opacity: 1, y: 0 }"
         :transition="{ duration: 0.18, ease: 'easeOut' }"

@@ -2,12 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 	"insightscope/go-backend/internal/data"
 )
 
@@ -65,6 +67,7 @@ func (s Server) createProblemReport(c *gin.Context) {
 	metrics := gin.H{"problems": len(cards), "pending": 0, "inProgress": 0, "resolved": 0, "ignored": 0, "comments": 0}
 	lines := []string{fmt.Sprintf("# %s 用户反馈处理报告", dataset.Name), "", fmt.Sprintf("生成时间：%s", time.Now().UTC().Format(time.RFC3339)), "", "## 问题与处理进度", ""}
 	refs := make([]gin.H, 0)
+	referencedCards := make([]uint64, 0, len(cards))
 	for _, card := range cards {
 		if err := validateProblemRecurrence(s.DB.WithContext(c), &card); err != nil {
 			c.JSON(500, gin.H{"error": "新增反馈提醒查询失败"})
@@ -141,6 +144,9 @@ func (s Server) createProblemReport(c *gin.Context) {
 			lines = append(lines, line)
 			refs = append(refs, gin.H{"problemId": strconv.FormatUint(card.ID, 10), "commentId": strconv.FormatUint(comment.ID, 10), "content": snippet, "sourceUrl": origin.SourceURL})
 		}
+		if len(comments) > 0 {
+			referencedCards = append(referencedCards, card.ID)
+		}
 		lines = append(lines, "")
 	}
 	if len(refs) == 0 {
@@ -156,7 +162,26 @@ func (s Server) createProblemReport(c *gin.Context) {
 		return
 	}
 	row.Content = notice + row.Content
-	if err := s.DB.WithContext(c).Create(&row).Error; err != nil {
+	err = s.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := lockProblemDataset(tx, datasetID); err != nil {
+			return err
+		}
+		if len(referencedCards) > 0 {
+			var count int64
+			if err := tx.Model(&data.ProblemCard{}).Where("datasetId = ? AND id IN ?", datasetID, referencedCards).Count(&count).Error; err != nil {
+				return err
+			}
+			if count != int64(len(referencedCards)) {
+				return gorm.ErrRecordNotFound
+			}
+		}
+		return tx.Create(&row).Error
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(409, gin.H{"error": "报告关联的问题卡片已变更，请重新生成"})
+		return
+	}
+	if err != nil {
 		c.JSON(500, gin.H{"error": "服务器内部错误"})
 		return
 	}

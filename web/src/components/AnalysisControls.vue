@@ -223,11 +223,9 @@ const clearResults = () => {
       v-if="job?.status === 'done' && !workflowActive"
       class="mt-4 rounded-lg border border-emerald-600/50 bg-emerald-100 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800/50 dark:bg-emerald-950/20 dark:text-emerald-300"
     >
-      分析完成，<RouterLink
+      分析完成，<Button size="sm"
         :to="{ name: 'dashboard', query: { dataset: datasetId } }"
-        class="underline"
-        >前往监控台</RouterLink
-      >查看情感分布、主题和趋势。
+        >前往监控台</Button>查看情感分布、主题和趋势。
     </div>
   </section>
 </template>

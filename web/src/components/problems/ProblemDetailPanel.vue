@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import type { ProblemPriority, ProblemStatus } from '@/api/types'
 import ProblemTriageDraft from '@/components/ProblemTriageDraft.vue'
@@ -31,11 +31,19 @@ const editNote = ref('')
 const editAssigneeId = ref('')
 const editDueAt = ref('')
 const editEffectiveAt = ref('')
+const initialFields = ref('')
+const fields = computed(() => ({
+  title: editTitle.value.trim(),
+  status: editStatus.value,
+  priority: editPriority.value,
+  note: editNote.value,
+  assigneeId: editAssigneeId.value || null,
+  dueAt: editDueAt.value,
+  effectiveAt: editEffectiveAt.value,
+}))
+const dirty = computed(() => JSON.stringify(fields.value) !== initialFields.value)
 const triage = ref<InstanceType<typeof ProblemTriageDraft> | null>(null)
-defineExpose({
-  generateTriage: () => triage.value?.generate(),
-  canGenerateTriage: () => triage.value?.canGenerate() ?? false,
-})
+defineExpose({ dirty, generateTriage: () => triage.value?.generate() })
 
 function localDateTime(value: string | null) {
   if (!value) return ''
@@ -55,27 +63,20 @@ watch(
     editAssigneeId.value = problem.assigneeId ? String(problem.assigneeId) : ''
     editDueAt.value = localDateTime(problem.dueAt)
     editEffectiveAt.value = localDateTime(problem.effectiveAt)
+    initialFields.value = JSON.stringify(fields.value)
   },
   { immediate: true },
 )
 
 function saveCard() {
   if (!props.selectedId || !editTitle.value.trim()) return
-  emit('save', {
-    title: editTitle.value.trim(),
-    status: editStatus.value,
-    priority: editPriority.value,
-    note: editNote.value,
-    assigneeId: editAssigneeId.value || null,
-    dueAt: editDueAt.value,
-    effectiveAt: editEffectiveAt.value,
-  })
+  emit('save', fields.value)
 }
 </script>
 
 <template>
   <fieldset :disabled="workflowActive" class="min-w-0">
-    <div class="grid gap-3 sm:grid-cols-[1fr_150px_130px]">
+    <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
       <label class="text-xs text-ink-400">问题名称<Input v-model="editTitle" class="mt-1" /></label>
       <label class="text-xs text-ink-400"
         >状态<Select v-model="editStatus" class="mt-1"
@@ -152,15 +153,14 @@ function saveCard() {
     class="mt-4 rounded-lg border border-amber-700/60 bg-amber-500/5 p-3 text-xs text-amber-200"
   >
     修复后出现新增同类负面反馈，请核查。可将状态改为“处理中”并保存，或填写判断依据后排除当前待核查反馈。
-    <RouterLink
+    <Button size="sm"
       v-if="detail.problem.recurrenceCommentId"
       :to="{
         name: 'data',
         query: { tab: 'comments', dataset: datasetId, comment: detail.problem.recurrenceCommentId },
       }"
-      class="ml-2 underline"
-      >查看证据</RouterLink
-    >
+      class="ml-2"
+      >查看证据</Button>
     <Button
       v-if="canHandle"
       size="sm"

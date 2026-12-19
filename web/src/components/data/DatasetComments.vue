@@ -33,8 +33,6 @@ import { formatTime } from '@/lib/format'
 
 /** 单条评论行的固定高度（虚拟滚动需要预先知道高度才能算总高与滚动位置） */
 const ROW_HEIGHT = 104
-/** 视口高度：随窗口自适应，最少 320px、最多 720px（移动端也留出页面滚动空间） */
-const VIEWPORT_HEIGHT = 640
 
 const props = defineProps<{ datasetId: string }>()
 const datasetId = computed(() => props.datasetId)
@@ -123,7 +121,7 @@ const hasFilter = computed(() => !!keyword.value || !!sentiment.value)
 </script>
 
 <template>
-  <div>
+  <div class="flex h-full flex-col">
     <div v-if="!datasetId">
       <EmptyState
         title="选择数据集浏览评论"
@@ -135,8 +133,8 @@ const hasFilter = computed(() => !!keyword.value || !!sentiment.value)
 
     <template v-else>
       <!-- 检索条件：关键词下推服务端（LIKE 搜索），情感走后端 sentiment 过滤 -->
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="relative min-w-[220px] flex-1">
+      <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 text-xs text-ink-400">
+        <div class="relative min-w-44 flex-1">
           <Search
             :size="15"
             class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500"
@@ -164,9 +162,6 @@ const hasFilter = computed(() => !!keyword.value || !!sentiment.value)
           <X :size="13" />
           清除筛选
         </Button>
-      </div>
-
-      <div class="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-400">
         <div v-if="!isLoading" class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>
             显示
@@ -185,9 +180,21 @@ const hasFilter = computed(() => !!keyword.value || !!sentiment.value)
             <option :value="50">50 条</option>
           </Select>
         </div>
+        <nav
+          v-if="!isLoading && !error && totalPages > 1"
+          class="flex items-center gap-2"
+          aria-label="评论分页"
+        >
+          <Button size="sm" :disabled="page <= 1" @click="page--">
+            <ChevronLeft :size="14" />上一页
+          </Button>
+          <Button size="sm" :disabled="page >= totalPages" @click="page++">
+            下一页<ChevronRight :size="14" />
+          </Button>
+        </nav>
       </div>
 
-      <Card class="mt-3 overflow-hidden">
+      <Card class="mt-3 min-h-0 flex-1 overflow-hidden">
         <!-- 首屏骨架：条数与可视区能容纳的行数相当，避免加载完成时高度突跳 -->
         <div v-if="isLoading" class="divide-y divide-ink-800">
           <div v-for="i in 6" :key="i" class="flex items-start gap-3 px-4 py-4">
@@ -218,7 +225,7 @@ const hasFilter = computed(() => !!keyword.value || !!sentiment.value)
           ref="listRef"
           :items="comments"
           :item-height="ROW_HEIGHT"
-          :height="VIEWPORT_HEIGHT"
+          class="h-full"
           @select="handleSelect"
         >
           <template #default="{ item }">
@@ -255,21 +262,6 @@ const hasFilter = computed(() => !!keyword.value || !!sentiment.value)
           </template>
         </VirtualList>
       </Card>
-      <nav
-        v-if="!isLoading && !error"
-        class="mt-4 flex items-center justify-between gap-3"
-        aria-label="评论分页"
-      >
-        <span class="text-xs tabular-nums text-ink-400">第 {{ page }} / {{ totalPages }} 页</span>
-        <div class="flex items-center gap-2">
-          <Button size="sm" :disabled="page <= 1" @click="page--">
-            <ChevronLeft :size="14" />上一页
-          </Button>
-          <Button size="sm" :disabled="page >= totalPages" @click="page++">
-            下一页<ChevronRight :size="14" />
-          </Button>
-        </div>
-      </nav>
     </template>
 
     <CommentModal

@@ -1,115 +1,89 @@
 <script setup lang="ts">
+import { MessageSquare, Search, SlidersHorizontal } from 'lucide-vue-next'
+import { computed, nextTick, ref } from 'vue'
+
 import type { ProblemCard, ProblemStatus } from '@/api/types'
-import { Badge, Button, Card } from '@/components/ui'
+import { Badge, Button, Card, Input, Select } from '@/components/ui'
 import type { SessionUser } from '@/lib/auth'
 
-import { memberName, type ProblemCategory } from './types'
+import { memberName, problemPriorityLabels, problemStatusLabels } from './types'
 
-defineProps<{
-  category: ProblemCategory
+const props = defineProps<{
   cards: ProblemCard[]
-  praise: ProblemCard | null
   selectedId: string
   members: SessionUser[]
 }>()
+defineEmits<{ selectCard: [id: string] }>()
 
-defineEmits<{
-  switchCategory: [value: ProblemCategory]
-  selectCard: [id: string]
-}>()
+const showSearch = ref(false)
+const showFilter = ref(false)
+const search = ref('')
+const status = ref<ProblemStatus | ''>('')
+const searchField = ref<HTMLElement | null>(null)
+const visibleCards = computed(() => {
+  const query = search.value.trim().toLocaleLowerCase()
+  return props.cards.filter(card => (!status.value || card.status === status.value) && card.title.toLocaleLowerCase().includes(query))
+})
 
-const statusLabel: Record<ProblemStatus, string> = {
-  pending: '待研判',
-  in_progress: '处理中',
-  resolved: '已解决',
-  ignored: '忽略',
+async function toggleSearch() {
+  showSearch.value = !showSearch.value
+  if (showSearch.value) {
+    await nextTick()
+    searchField.value?.querySelector('input')?.focus()
+  } else search.value = ''
 }
-
 </script>
 
 <template>
-  <div class="relative min-h-0 lg:min-h-[470px]">
-    <!-- @deprecated 好评维度由后续正面情感维度承接，旧切换和列表暂留。 -->
-    <div v-if="false" class="mb-2 flex gap-2" role="tablist" aria-label="反馈类型">
-      <Button
-        size="sm"
-        :variant="category === 'problem' ? 'primary' : 'outline'"
-        @click="$emit('switchCategory', 'problem')"
-        >问题</Button
-      >
-      <Button
-        size="sm"
-        :variant="category === 'praise' ? 'primary' : 'outline'"
-        @click="$emit('switchCategory', 'praise')"
-        >好评</Button
-      >
+  <Card class="min-w-0 p-3">
+    <div class="flex items-center gap-2">
+      <slot />
+      <Button size="sm" class="size-9! shrink-0 p-0!" aria-label="搜索问题" aria-controls="problem-search" :aria-expanded="showSearch" @click="toggleSearch"><Search :size="16" /></Button>
+      <Button size="sm" class="size-9! shrink-0 p-0!" aria-label="筛选问题" aria-controls="problem-filter" :aria-expanded="showFilter" @click="showFilter = !showFilter"><SlidersHorizontal :size="16" /></Button>
+    </div>
+    <div v-show="showSearch" id="problem-search" ref="searchField" class="mt-2">
+      <Input v-model="search" aria-label="按名称搜索问题" placeholder="按名称搜索问题" />
+    </div>
+    <div v-show="showFilter" id="problem-filter" class="mt-2">
+      <Select v-model="status" aria-label="按状态筛选问题">
+        <option value="">全部状态</option>
+        <option v-for="(label, value) in problemStatusLabels" :key="value" :value="value">{{ label }}</option>
+      </Select>
     </div>
     <div
-      class="max-h-[min(65vh,560px)] space-y-2 overflow-y-auto pr-2 lg:absolute lg:inset-0 lg:max-h-none"
+      class="mt-4 max-h-[min(40vh,320px)] space-y-2 overflow-y-auto pr-1.5 [overflow-anchor:none] [scrollbar-gutter:stable] lg:h-[min(68vh,640px)] lg:max-h-none"
       role="region"
       aria-label="问题卡片列表"
       tabindex="0"
     >
-      <Card v-if="category === 'praise' && !praise" class="p-4 text-sm text-ink-400">
-        暂无好评，确认 AI 好评建议后会显示在这里。
-      </Card>
-      <button
-        v-if="category === 'praise' && praise"
-        class="w-full rounded-xl text-left focus-visible:outline-2 focus-visible:outline-accent-500"
-        :aria-pressed="selectedId === praise.id"
-        @click="$emit('selectCard', praise.id)"
-      >
-        <Card class="border-accent-500 p-3 ring-1 ring-inset ring-accent-500/60">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-sm font-medium">好评</span>
-            <span
-              class="shrink-0 rounded bg-accent-500/15 px-1.5 py-0.5 text-[11px] text-accent-500"
-              >当前查看</span
-            >
-          </div>
-          <div class="mt-2 text-xs text-ink-400">{{ praise.commentCount }} 条反馈</div>
-        </Card>
-      </button>
-      <Card v-if="category === 'problem' && !cards.length" class="p-4 text-sm text-ink-400">
-        暂无问题卡片，可手动创建或使用 AI 辅助归类。
-      </Card>
-      <button
-        v-for="card in category === 'problem' ? cards : []"
+      <Card
+        v-for="card in visibleCards"
         :key="card.id"
-        class="w-full rounded-xl text-left focus-visible:outline-2 focus-visible:outline-accent-500"
-        :aria-pressed="selectedId === card.id"
-        @click="$emit('selectCard', card.id)"
+        class="relative space-y-2 p-3 transition-colors hover:border-accent-500/60"
+        :class="selectedId === card.id ? 'border-accent-500! bg-accent-500/8! ring-1 ring-inset ring-accent-500/30' : ''"
       >
-        <Card
-          class="p-3 transition-colors hover:border-accent-600"
-          :class="
-            selectedId === card.id
-              ? 'border-accent-500 bg-accent-500/10 ring-1 ring-inset ring-accent-500/60'
-              : ''
-          "
-        >
-          <div class="flex items-start justify-between gap-2">
-            <span class="min-w-0 break-words text-sm font-medium text-ink-100">{{
-              card.title
-            }}</span>
-            <span
-              v-if="selectedId === card.id"
-              class="shrink-0 rounded bg-accent-500/15 px-1.5 py-0.5 text-[11px] text-accent-500"
-              >当前查看</span
-            >
-          </div>
-          <div class="mt-2 flex items-center gap-2 text-xs text-ink-400">
-            <Badge>{{ statusLabel[card.status] }}</Badge>
-            <span>{{ card.commentCount }} 条反馈</span>
-            <span>近 7 天 {{ card.recentCount }}</span>
-          </div>
-          <div class="mt-2 text-xs text-ink-500">
-            负责人：{{ memberName(members, card.assigneeId)
-            }}<span v-if="card.overdue" class="ml-2 text-red-400">已逾期</span
-            ><span v-if="card.recurrenceAt" class="ml-2 text-amber-400">疑似复发</span>
-          </div>
-        </Card>
-      </button>
+        <button
+          type="button"
+          class="absolute inset-0 w-full rounded-xl focus-visible:outline-2 focus-visible:outline-accent-500"
+          :aria-label="card.title"
+          :aria-pressed="selectedId === card.id"
+          @click="$emit('selectCard', card.id)"
+        />
+        <div class="break-words text-base font-semibold text-ink-100">{{ card.title }}</div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-400">
+          <Badge>{{ problemStatusLabels[card.status] }}</Badge>
+          <span :aria-label="`优先级 ${problemPriorityLabels[card.priority]}`">{{ problemPriorityLabels[card.priority] }}</span>
+          <span class="inline-flex items-center gap-1" :aria-label="`${card.commentCount} 条关联反馈`"><MessageSquare :size="14" />{{ card.commentCount }}</span>
+          <span v-if="card.recurrenceAt" class="text-amber-600 dark:text-amber-400">疑似复发</span>
+        </div>
+        <div class="flex min-h-6 flex-wrap items-center gap-1.5 break-words text-xs text-ink-500">
+          <span>负责人：{{ memberName(members, card.assigneeId) }}</span>
+          <span v-if="card.overdue" class="text-red-500">已逾期</span>
+        </div>
+      </Card>
+      <p v-if="!visibleCards.length" class="p-3 text-sm text-ink-400">
+        {{ cards.length ? '没有符合条件的问题。' : '暂无问题卡片。' }}
+      </p>
     </div>
-  </div>
+  </Card>
 </template>

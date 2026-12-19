@@ -80,11 +80,9 @@ function addManual() {
     <ul v-else class="space-y-2 text-sm">
       <li v-for="link in links" :key="link.id" class="flex items-start justify-between gap-2">
         <div class="min-w-0 break-words">
-          <RouterLink
+          <Button size="sm"
             :to="{ name: 'wiki-detail', params: { slug: link.slug } }"
-            class="text-accent-500 underline"
-            >{{ link.title }}</RouterLink
-          >
+            >{{ link.title }}</Button>
           <span class="ml-2 text-xs text-ink-400">{{ wikiLinkLabels[link.link_type] }}</span>
         </div>
         <Button
@@ -107,12 +105,10 @@ function addManual() {
           @click="recurrence.mutate()"
           >{{ recurrencePending ? '匹配中…' : '匹配疑似复发' }}</Button
         >
-        <RouterLink
+        <Button size="sm"
           v-else-if="!embeddingPending"
           to="/settings"
-          class="text-xs text-accent-500 underline"
-          >配置复发匹配的向量模型</RouterLink
-        >
+          >配置复发匹配的向量模型</Button>
         <p v-if="recurrenceError" role="alert" class="text-sm text-red-400">
           {{ recurrenceError.message }}
         </p>
@@ -127,12 +123,12 @@ function addManual() {
           :key="match.id"
           class="flex items-center justify-between gap-2 text-sm"
         >
-          <RouterLink
+          <Button size="sm"
             :to="{ name: 'wiki-detail', params: { slug: match.slug } }"
-            class="break-words text-accent-500 underline"
+            class="break-words"
           >
             {{ match.title }}
-          </RouterLink>
+          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -153,11 +149,10 @@ function addManual() {
           :key="link.to_page_id"
           class="flex items-center justify-between gap-2 text-sm"
         >
-          <RouterLink
+          <Button size="sm"
             :to="{ name: 'wiki-detail', params: { slug: link.slug } }"
-            class="min-w-0 break-words text-accent-500 underline"
-            >{{ link.title }} · {{ wikiLinkLabels[link.link_type] }}</RouterLink
-          >
+            class="min-w-0 break-words"
+            >{{ link.title }} · {{ wikiLinkLabels[link.link_type] }}</Button>
           <Button
             size="sm"
             variant="outline"

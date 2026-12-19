@@ -174,11 +174,9 @@ function retry() {
 
 <template>
   <div class="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-6">
-    <RouterLink
+    <Button size="sm"
       :to="{ name: 'wiki', query: { status: 'draft' } }"
-      class="text-sm text-accent-500 underline"
-      >返回待审核列表</RouterLink
-    >
+      >返回待审核列表</Button>
     <PageHeader
       :title="page?.status === 'published' ? '编辑知识页' : '审核 Wiki 草稿'"
       desc="核对原始反馈和处理记录，保存修改后发布"
@@ -186,9 +184,8 @@ function retry() {
     <Skeleton v-if="isPending" class="h-56 w-full" />
     <p v-else-if="error" role="alert" class="text-sm text-red-400">{{ error.message }}</p>
     <template v-else-if="page && form">
-      <RouterLink :to="wikiSource(page)" class="inline-block text-sm text-accent-500 underline"
-        >查看来源问题卡片</RouterLink
-      >
+      <Button size="sm" :to="wikiSource(page)"
+        >查看来源问题卡片</Button>
       <div
         v-if="generating"
         role="status"
@@ -206,7 +203,7 @@ function retry() {
         <Button v-if="canEdit" size="sm" variant="outline" :disabled="busy || dirty" @click="retry"
           >重试生成</Button
         >
-        <RouterLink to="/settings" class="text-sm text-accent-500 underline">模型设置</RouterLink>
+        <Button size="sm" to="/settings">模型设置</Button>
       </div>
       <div class="grid gap-4 lg:grid-cols-2">
         <Card class="min-w-0 p-4 sm:p-5">

@@ -145,14 +145,13 @@ const save = async () => {
             <span>{{ props.comment.platform }}</span>
             <span class="ml-auto tabular-nums">{{ formatTime(props.comment.timestamp) }}</span>
           </div>
-          <a
+          <Button size="sm"
             v-if="props.comment.sourceUrl"
             :href="props.comment.sourceUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="mt-2 inline-block text-xs text-accent-400 underline"
-            >查看外部原文</a
-          >
+            class="mt-2"
+            >查看外部原文</Button>
           <div v-if="props.comment.keywords.length > 0" class="mt-2 flex flex-wrap gap-1">
             <Badge v-for="k in props.comment.keywords" :key="k">{{ k }}</Badge>
           </div>

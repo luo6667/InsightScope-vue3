@@ -29,7 +29,6 @@ const canStart = computed(() => canRun.value && !busy.value && !active.value && 
 function start() {
   if (canStart.value) void action('start')
 }
-defineExpose({ start, canStart, canRun })
 const error = ref('')
 const showItems = ref(false)
 const page = ref(1)
@@ -48,6 +47,10 @@ const pct = computed(() => {
   if (!row) return 0
   return Math.min(100, Math.round((row.analysisDone + row.processed + (row.stage === 'done' ? 1 : 0)) / (row.total * 2 + 1) * 100))
 })
+const summary = computed(() => job.value
+  ? `${states[job.value.status]}${active.value ? ` · ${pct.value}%` : ''}`
+  : '')
+defineExpose({ start, canStart, canRun, summary })
 watch(() => props.datasetId, () => { error.value = ''; showItems.value = false; page.value = 1; pendingAction.value = null })
 watch(canRun, allowed => { if (!allowed) pendingAction.value = null })
 watch(modelValidation, () => { error.value = '' })
@@ -86,7 +89,7 @@ function confirmAction() {
       <div><h2 class="text-sm font-medium text-ink-100">一键 AI 自动分析</h2><p class="mt-1 text-xs text-ink-400">分析未归类评论 → 自动归类问题与好评 → 生成报告。当前任务范围固定，之后新增评论留到下次。</p></div>
       <Button v-if="canRun && !externalStart" size="sm" variant="primary" :disabled="!canStart" @click="start">一键自动分析</Button>
     </div>
-    <p v-if="canAnalyze && modelConfigError && !externalStart" role="status" class="mt-3 text-sm text-amber-600 dark:text-amber-400">{{ modelConfigError }}。模型设置按账号保存在当前浏览器，历史任务和报告仍可查看。<RouterLink to="/settings" class="ml-1 underline">前往模型设置</RouterLink></p>
+    <p v-if="canAnalyze && modelConfigError && !externalStart" role="status" class="mt-3 text-sm text-amber-600 dark:text-amber-400">{{ modelConfigError }}。模型设置按账号保存在当前浏览器，历史任务和报告仍可查看。<Button size="sm" to="/settings" class="ml-1">前往模型设置</Button></p>
     <p v-if="error" role="alert" class="mt-3 text-sm text-red-400">{{ error }}</p>
     <p v-if="queryError" role="alert" class="mt-3 text-sm text-red-400">任务状态暂时无法获取，正在重试；请检查服务和数据库迁移。</p>
     <template v-if="job">
@@ -115,6 +118,7 @@ function confirmAction() {
       </div>
     </template>
     <AnalysisControls
+      v-if="!externalStart"
       :dataset-id="datasetId"
       :workflow-active="active"
       :can-analyze="canAnalyze"

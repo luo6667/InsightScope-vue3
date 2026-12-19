@@ -1,7 +1,13 @@
 <script lang="ts">
 import MarkdownIt from 'markdown-it'
 
+import { buttonBase, buttonLinkLayout, buttonLinkSizes, buttonVariants } from '@/components/ui/buttonStyles'
+
 const markdown = new MarkdownIt({ html: false, breaks: true }).disable('image')
+markdown.renderer.rules.link_open = (tokens, index, options, _env, renderer) => {
+  tokens[index].attrJoin('class', `${buttonBase} ${buttonVariants.outline} ${buttonLinkSizes.sm} ${buttonLinkLayout}`)
+  return renderer.renderToken(tokens, index, options)
+}
 </script>
 
 <script setup lang="ts">
@@ -34,10 +40,6 @@ const rendered = computed(() => markdown.render(props.content))
 .report-markdown :deep(:is(ul, ol)) { padding-inline-start: 1.5rem; }
 .report-markdown :deep(ul) { list-style: disc; }
 .report-markdown :deep(ol) { list-style: decimal; }
-.report-markdown :deep(a) {
-  color: var(--color-accent-500);
-  text-decoration: underline;
-}
 
 .report-markdown :deep(blockquote) {
   border-inline-start: 3px solid var(--color-ink-700);

@@ -227,7 +227,7 @@ test('semantic Wiki search and explicit recurrence confirmation on mobile', asyn
   await page.getByLabel('搜索 Wiki').fill('刚打开登录就退出')
   await page.getByRole('button', { name: '语义搜索', exact: true }).click()
   await expect(page.getByRole('heading', { name: '语义搜索结果' })).toBeVisible()
-  await page.getByRole('link', { name: title, exact: true }).click()
+  await page.getByRole('link', { name: `查看 Wiki：${title}`, exact: true }).click()
   await page.getByRole('button', { name: '匹配疑似复发' }).click()
   await expect(page.getByRole('button', { name: '确认复发关联' })).toBeVisible()
   await expect(page.getByText('复发关联', { exact: true })).toHaveCount(0)
@@ -239,11 +239,41 @@ test('semantic Wiki search and explicit recurrence confirmation on mobile', asyn
 
 async function closeProblem(page: Page) {
   await page.goto('/problems?dataset=7&problem=11')
+  await page.getByRole('button', { name: '编辑', exact: true }).click()
   await page.getByRole('combobox', { name: '状态', exact: true }).selectOption('resolved')
   await page.getByPlaceholder('记录处理依据或下一步动作；忽略时须说明原因').fill(note)
   await page.getByRole('button', { name: '保存处理记录' }).click()
   await expect(page.getByRole('dialog', { name: '生成 Wiki 草稿？' })).toBeVisible()
 }
+
+test('Wiki cards use a footer action and the empty state uses an outlined link', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('insight-theme', 'light'))
+  await fixture(page)
+  await page.goto('/wiki')
+  const emptyAction = page.getByRole('link', { name: '前往问题处理', exact: true })
+  await expect(emptyAction).toHaveAttribute('href', '/problems')
+  await expect(emptyAction).toHaveCSS('border-top-width', '1px')
+  await expect(emptyAction).toHaveCSS('text-decoration-line', 'none')
+  await page.screenshot({ path: testInfo.outputPath('wiki-empty-action.png') })
+
+  await closeProblem(page)
+  await page.getByRole('button', { name: '生成草稿', exact: true }).click()
+  await expect(page).toHaveURL(/\/wiki\/review\/21$/)
+  await page.goto('/wiki?status=draft')
+  const heading = page.getByRole('heading', { name: title, exact: true })
+  const review = page.getByRole('link', { name: `审核 Wiki：${title}`, exact: true })
+  await expect(page.getByRole('link', { name: title, exact: true })).toHaveCount(0)
+  await expect(heading).toBeVisible()
+  await expect(review).toHaveAttribute('href', '/wiki/review/21')
+  const [headingBox, reviewBox] = await Promise.all([heading.boundingBox(), review.boundingBox()])
+  expect(reviewBox!.y).toBeGreaterThan(headingBox!.y)
+  expect(reviewBox!.x).toBeGreaterThan(headingBox!.x)
+  await page.screenshot({ path: testInfo.outputPath('wiki-draft-action.png') })
+  await review.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/wiki\/review\/21$/)
+})
 
 for (const width of [1280, 390]) {
   test(`close, review, publish, search and link a Wiki page at ${width}px`, async ({
@@ -283,7 +313,8 @@ for (const width of [1280, 390]) {
     await page.getByLabel('搜索 Wiki').fill('处理指南')
     await page.getByLabel('标签', { exact: true }).fill('闪退')
     await page.getByRole('button', { name: '搜索', exact: true }).click()
-    await expect(page.getByRole('link', { name: '登录异常处理指南' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '登录异常处理指南', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: '查看 Wiki：登录异常处理指南', exact: true })).toBeVisible()
     const nav = page.getByRole('navigation', { name: width < 1024 ? '移动导航' : '主导航' })
     await expect(nav.getByRole('link', { name: '知识 Wiki' })).toBeVisible()
     expect(state.generates).toBe(1)
@@ -295,8 +326,7 @@ test('declining Wiki generation keeps the card resolved', async ({ page }) => {
   const state = await fixture(page)
   await closeProblem(page)
   await page.getByRole('button', { name: '取消', exact: true }).click()
-  await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue('resolved')
-  await page.getByRole('button', { name: 'AI', exact: true }).click()
+  await expect(page.locator('section[aria-labelledby="problem-detail-title"]').getByText('已解决', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '生成 Wiki 草稿', exact: true })).toBeVisible()
   expect(state.generates).toBe(0)
   expect(state.writes).toBe(1)
@@ -305,7 +335,6 @@ test('declining Wiki generation keeps the card resolved', async ({ page }) => {
 test('a failed Wiki task leaves an editable draft and can be retried', async ({ page }) => {
   const state = await fixture(page, 'resolved', true)
   await page.goto('/problems?dataset=7&problem=11')
-  await page.getByRole('button', { name: 'AI', exact: true }).click()
   await page.getByRole('button', { name: '生成 Wiki 草稿', exact: true }).click()
   await expect(page.getByText('模型请求失败，可重试或手动填写')).toBeVisible()
   await expect(page.getByLabel('症状', { exact: true })).toBeEditable()

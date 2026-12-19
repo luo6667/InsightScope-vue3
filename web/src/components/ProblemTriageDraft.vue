@@ -38,6 +38,7 @@ watch(() => props.disabled, disabled => {
   if (disabled) cancelRequest()
 })
 onUnmounted(cancelRequest)
+defineExpose({ generate })
 
 async function generate() {
   if (props.disabled || busy.value) return
@@ -106,11 +107,11 @@ function appendToNote() {
   evidence.value = []
   error.value = ''
 }
-defineExpose({ generate, canGenerate: () => !props.disabled && !busy.value && !draft.value })
 </script>
 
 <template>
-  <section v-show="busy || error || draft || evidence.length" aria-label="AI 问题研判" class="mt-3 flex flex-col items-start gap-2">
+  <section aria-label="AI 问题研判" class="mt-3 flex flex-col items-start gap-2">
+    <Button v-if="!draft" size="sm" :disabled="disabled || busy" @click="generate">生成 AI 研判草稿</Button>
     <p v-if="busy" role="status" class="text-xs text-ink-400">正在生成研判草稿…</p>
     <p v-if="error" role="alert" class="text-xs text-red-600 dark:text-red-400">{{ error }}</p>
     <template v-if="draft || evidence.length">
@@ -120,12 +121,11 @@ defineExpose({ generate, canGenerate: () => !props.disabled && !busy.value && !d
       </label>
       <ul class="w-full space-y-1 break-words text-xs text-ink-400">
         <li v-for="source in evidence" :key="source.id">
-          <RouterLink
+          <Button size="sm"
             :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: source.id } }"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-accent-400 underline"
-          >评论 #{{ source.id }}</RouterLink>
+          >评论 #{{ source.id }}</Button>
           · {{ source.content.slice(0, 140) }}
         </li>
       </ul>

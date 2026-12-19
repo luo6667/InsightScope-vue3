@@ -10,6 +10,7 @@
 export const queryKeys = {
   /** 数据集列表 */
   datasets: () => ['datasets'] as const,
+  importBatches: (datasetId: string) => ['import-batches', datasetId] as const,
 
   /** 某数据集统计的缓存键前缀（失效用） */
   statsAll: (datasetId: string) => ['stats', datasetId] as const,

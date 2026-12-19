@@ -145,6 +145,7 @@ test('processing reports open by default and keep snapshot links, generation, hi
     'href',
     '/data?tab=comments&dataset=7&comment=10',
   )
+  await expect(processing.getByRole('link', { name: '评论 #10' })).toHaveCSS('border-top-width', '1px')
   await expect(processing.getByRole('link', { name: '外部原文' })).toHaveAttribute(
     'href',
     'https://example.com/feedback/10',

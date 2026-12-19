@@ -5,6 +5,7 @@ import { toast } from 'vue-sonner'
 import {
   assignProblemComment,
   createProblem,
+  deleteProblem,
   getAlertContext,
   getProblem,
   listProblems,
@@ -40,7 +41,6 @@ export function useProblems(
   const error = ref('')
   const interactionBusy = computed(() => busy.value || workflowActive.value)
   const category = ref<ProblemCategory>('problem')
-  const praise = ref<ProblemCard | null>(null)
   const selectedComments = ref<string[]>([])
 
   const cards = ref<ProblemCard[]>([])
@@ -51,13 +51,6 @@ export function useProblems(
   const unassigned = ref<ProblemComment[]>([])
   const unassignedTotal = ref(0)
   const unassignedPage = ref(1)
-  const loadedCardsDataset = ref('')
-  const loadedCommentsPage = ref('')
-  const assistInputsReady = computed(
-    () =>
-      loadedCardsDataset.value === datasetId.value &&
-      loadedCommentsPage.value === `${datasetId.value}:${unassignedPage.value}`,
-  )
   const activeTab = ref<ProblemTab>('unassigned')
   const alertContext = ref<AlertContext | null>(null)
   const newTitle = ref('')
@@ -69,12 +62,6 @@ export function useProblems(
     const result = await listProblems(currentDataset)
     if (datasetId.value !== currentDataset) return
     cards.value = result.filter((card) => card.kind !== 'praise')
-    loadedCardsDataset.value = currentDataset
-    praise.value = result.find((card) => card.kind === 'praise') ?? null
-    if (category.value === 'praise') {
-      selectedId.value = praise.value?.id ?? ''
-      return
-    }
     if (!cards.value.some((card) => card.id === selectedId.value)) {
       const requested = typeof route.query.problem === 'string' ? route.query.problem : ''
       if (requested && !cards.value.some((card) => card.id === requested)) {
@@ -85,7 +72,7 @@ export function useProblems(
             historical.problem.mergedInto &&
             result.some((card) => card.id === historical.problem.mergedInto)
           ) {
-            selectedId.value = historical.problem.mergedInto
+            selectCard(historical.problem.mergedInto)
             toast.info(`“${historical.problem.title}”已合并，已打开保留的问题类型`)
             return
           }
@@ -93,8 +80,9 @@ export function useProblems(
           /* 旧链接不存在时显示当前问题列表 */
         }
       }
-      selectedId.value =
-        cards.value.find((card) => card.id === requested)?.id ?? cards.value[0]?.id ?? ''
+      const target = cards.value.find((card) => card.id === requested)
+      if (requested && !target) clearCard()
+      selectedId.value = target?.id ?? cards.value[0]?.id ?? ''
     }
   }
 
@@ -106,7 +94,6 @@ export function useProblems(
     if (datasetId.value !== currentDataset || unassignedPage.value !== currentPage) return
     unassigned.value = result.comments
     unassignedTotal.value = result.total
-    loadedCommentsPage.value = `${currentDataset}:${currentPage}`
     if (!result.comments.length && unassignedPage.value > 1) unassignedPage.value--
   }
 
@@ -159,9 +146,6 @@ export function useProblems(
       cards.value = []
       unassigned.value = []
       unassignedTotal.value = 0
-      loadedCardsDataset.value = ''
-      loadedCommentsPage.value = ''
-      praise.value = null
       category.value = 'problem'
       selectedId.value = ''
       detailPage.value = 1
@@ -205,9 +189,13 @@ export function useProblems(
 
   watch(
     () => route.query.problem,
-    (id) => {
-      if (typeof id === 'string' && cards.value.some((card) => card.id === id))
-        selectedId.value = id
+    async (id) => {
+      if (!datasetId.value || typeof id !== 'string') return
+      if (cards.value.some((card) => card.id === id)) selectedId.value = id
+      else if (cards.value.length) {
+        selectedId.value = ''
+        try { await refreshCards() } catch (cause) { error.value = errMsg(cause) }
+      }
     },
   )
 
@@ -259,21 +247,9 @@ export function useProblems(
     if (!title) return
     await act(async () => {
       const card = await createProblem(datasetId.value, title)
-      selectedId.value = card.id
+      selectCard(card.id)
       newTitle.value = ''
     }, '问题卡片已创建')
-  }
-
-  /** @deprecated 旧好评卡切换和归属逻辑保留，后续由正面情感维度承接。 */
-  function switchCategory(value: ProblemCategory) {
-    if (category.value === value) {
-      activeTab.value = 'linked'
-      return
-    }
-    category.value = value
-    selectedId.value = value === 'praise' ? (praise.value?.id ?? '') : (cards.value[0]?.id ?? '')
-    detail.value = null
-    activeTab.value = 'linked'
   }
 
   async function moveComment(commentId: string, destination: 'praise' | string) {
@@ -380,22 +356,40 @@ export function useProblems(
     }
   }
 
-  function selectCard(id: string) {
+  function selectCard(id: string, updateRoute = true) {
+    if (selectedId.value !== id) error.value = ''
     selectedId.value = id
     activeTab.value = 'linked'
-    void router.replace({ query: { ...route.query, problem: id } })
+    if (updateRoute) void router.replace({ query: { ...route.query, problem: id }, hash: route.hash })
   }
 
-  function handleMerged(sourceId: string, targetId: string) {
-    cards.value = cards.value.filter((card) => card.id !== sourceId)
-    selectedId.value = targetId
+  function clearCard() {
+    selectedId.value = ''
+    detail.value = null
+    detailPage.value = 1
+    selectedComments.value = []
+    const query = { ...route.query }
+    if (query.problem === undefined) return
+    delete query.problem
+    void router.replace({ query, hash: route.hash })
+  }
+
+  async function removeCard(id: string) {
+    const dataset = datasetId.value
+    if (!dataset || selectedId.value !== id) return
+    await act(async () => {
+      await deleteProblem(dataset, id)
+      if (datasetId.value !== dataset) return
+      cards.value = cards.value.filter((card) => card.id !== id)
+      if (selectedId.value !== id) return
+      clearCard()
+    }, '问题卡片已删除')
   }
 
   return {
     error,
     interactionBusy,
     category,
-    praise,
     selectedComments,
     cards,
     selectedId,
@@ -405,14 +399,12 @@ export function useProblems(
     unassigned,
     unassignedTotal,
     unassignedPage,
-    assistInputsReady,
     activeTab,
     alertContext,
     newTitle,
     members,
     refreshAll,
     addCard,
-    switchCategory,
     moveComment,
     saveCard,
     dismissRecurrence,
@@ -420,6 +412,7 @@ export function useProblems(
     unassign,
     batchComments,
     selectCard,
-    handleMerged,
+    clearCard,
+    removeCard,
   }
 }

@@ -31,12 +31,10 @@ defineEmits<{
       :key="comment.id"
       class="mt-2 border-t border-ink-800 pt-2 text-xs text-ink-300"
     >
-      <RouterLink
+      <Button size="sm"
         v-if="comment.problemId !== '0'"
         :to="{ path: '/problems', query: { dataset: datasetId, problem: comment.problemId } }"
-        class="text-accent-400 underline"
-        >查看所属问题</RouterLink
-      >
+        >查看所属问题</Button>
       <span class="ml-2">{{ comment.content }}</span>
       <Button
         v-if="comment.problemId === '0' && selectedId && canHandle"

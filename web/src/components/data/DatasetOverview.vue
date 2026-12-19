@@ -5,9 +5,15 @@
 import { useMutation } from '@tanstack/vue-query'
 import {
   AlertTriangle,
+  Activity,
   ArrowRight,
+  CircleCheck,
+  Clock3,
   Database,
   Download,
+  FileUp,
+  History,
+  MessagesSquare,
   Pause,
   Play,
   RefreshCw,
@@ -18,17 +24,20 @@ import { toast } from 'vue-sonner'
 
 import { deleteDataset, exportComments, pullFeedNow, startFeedPull, stopFeedPull } from '@/api/api'
 import type { DatasetInfo } from '@/api/types'
-import { Badge, Button, Card, CardSkeleton, EmptyState } from '@/components/ui'
+import ImportBatchHistory from '@/components/data/ImportBatchHistory.vue'
+import { Badge, Button, Card, CardSkeleton, EmptyState, StatCard } from '@/components/ui'
 import { useDatasets } from '@/composables/useData'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
 import { getCurrentUser } from '@/lib/auth'
 import { errMsg } from '@/lib/errors'
+import { formatTime } from '@/lib/format'
 
 const typeLabel: Record<string, string> = {
   builtin: '演示数据',
   imported: '导入数据',
   feed: '定时抓取',
+  github: 'GitHub',
   synthetic: '合成演示数据',
 }
 
@@ -43,6 +52,8 @@ const queryError = computed(() => (error.value ? errMsg(error.value) : ''))
 const visibleDatasets = computed(() =>
   props.datasetId ? datasets.value?.filter((row) => row.id === props.datasetId) : datasets.value,
 )
+const selectedDataset = computed(() => visibleDatasets.value?.length === 1 ? visibleDatasets.value[0] : undefined)
+const canReadHistory = computed(() => isAdmin || selectedDataset.value?.permissions?.includes('append_import'))
 
 const del = useMutation({
   mutationFn: deleteDataset,
@@ -93,7 +104,7 @@ const exportDataset = async (id: string) => {
 </script>
 
 <template>
-  <div class="space-y-2.5">
+  <div class="space-y-4">
     <CardSkeleton v-if="isLoading" :rows="3" />
     <div
       v-if="error"
@@ -106,7 +117,7 @@ const exportDataset = async (id: string) => {
       class="rounded-lg border border-red-600/40 bg-red-100 px-4 py-3 text-sm text-red-800 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300"
     >
       {{ actionError }}
-      <button class="ml-2 underline" @click="actionError = null">关闭</button>
+      <Button size="sm" type="button" class="ml-2" @click="actionError = null">关闭</Button>
     </div>
 
     <EmptyState
@@ -122,7 +133,7 @@ const exportDataset = async (id: string) => {
       </template>
     </EmptyState>
 
-    <Card v-for="d in visibleDatasets || []" :key="d.id" hover class="flex flex-wrap items-center gap-3 px-4 py-3">
+    <Card v-for="d in visibleDatasets || []" :key="d.id" :hover="!selectedDataset" class="flex flex-wrap items-center gap-3 px-4 py-4 sm:px-5">
       <span
         class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ink-800 text-accent-600 dark:text-accent-400"
       >
@@ -130,7 +141,7 @@ const exportDataset = async (id: string) => {
       </span>
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="truncate text-sm font-medium text-ink-100">{{ d.name }}</span>
+          <span class="truncate font-semibold text-ink-100">{{ d.name }}</span>
           <Badge :tone="d.type === 'builtin' ? 'accent' : d.type === 'feed' ? 'pos' : 'neutral'">
             {{ typeLabel[d.type] }}
           </Badge>
@@ -147,7 +158,7 @@ const exportDataset = async (id: string) => {
             运行中
           </span>
         </div>
-        <div class="mt-0.5 text-[13px] text-ink-400">
+        <div v-if="!selectedDataset" class="mt-0.5 text-[13px] text-ink-400">
           <span class="tabular-nums">{{ d.commentCount }}</span> 条评论 · 已分析
           <span class="tabular-nums">{{ d.analyzedCount }}</span>
           <template v-if="d.type === 'feed' && d.feedLastAt">
@@ -181,24 +192,83 @@ const exportDataset = async (id: string) => {
             </Button>
           </el-tooltip>
         </template>
-        <el-tooltip content="导出 CSV" placement="top">
-          <Button size="sm" variant="ghost" @click="exportDataset(d.id)">
-            <Download :size="12" />
-          </Button>
-        </el-tooltip>
-        <RouterLink :to="`/dashboard?dataset=${d.id}`">
-          <Button size="sm">
-            监控台
-            <ArrowRight :size="13" />
-          </Button>
-        </RouterLink>
-        <RouterLink :to="{ name: 'problems', query: { dataset: d.id }, hash: '#workflow-task' }">
-          <Button size="sm">分析</Button>
-        </RouterLink>
-        <Button v-if="isAdmin" size="sm" variant="ghost" @click="confirmDelete(d)">
+        <Button size="sm" @click="exportDataset(d.id)"><Download :size="14" aria-hidden="true" />导出 CSV</Button>
+        <Button size="sm" :to="{ name: 'dashboard', query: { dataset: d.id } }">
+          监控台 <ArrowRight :size="13" aria-hidden="true" />
+        </Button>
+        <Button v-if="!selectedDataset" size="sm" :to="{ name: 'problems', query: { dataset: d.id }, hash: '#workflow-task' }">分析</Button>
+        <Button v-if="isAdmin" size="sm" variant="ghost" aria-label="删除数据集" @click="confirmDelete(d)">
           <Trash2 :size="13" class="text-ink-400 hover:text-red-600 dark:hover:text-red-400" />
         </Button>
       </div>
     </Card>
+
+    <template v-if="selectedDataset">
+      <section aria-label="评论分析统计" class="grid grid-cols-3 gap-2 sm:gap-4">
+        <StatCard class="min-w-0 sm:px-5 sm:py-5" label="评论总量">
+          <template #icon><MessagesSquare :size="16" aria-hidden="true" class="shrink-0 text-accent-600 dark:text-accent-400" /></template>
+          <span class="text-2xl sm:text-4xl">{{ selectedDataset.commentCount }}</span>
+        </StatCard>
+        <StatCard class="min-w-0 sm:px-5 sm:py-5" label="已分析">
+          <template #icon><CircleCheck :size="16" aria-hidden="true" class="shrink-0 text-emerald-600 dark:text-emerald-400" /></template>
+          <span class="text-2xl sm:text-4xl">{{ selectedDataset.analyzedCount }}</span>
+        </StatCard>
+        <StatCard class="min-w-0 sm:px-5 sm:py-5" label="未分析">
+          <template #icon><Clock3 :size="16" aria-hidden="true" class="shrink-0 text-ink-500" /></template>
+          <span class="text-2xl sm:text-4xl">{{ Math.max(0, selectedDataset.commentCount - selectedDataset.analyzedCount) }}</span>
+        </StatCard>
+      </section>
+
+      <div class="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <Card class="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+          <h2 class="flex items-center gap-2 text-base font-semibold text-ink-100">
+            <History :size="17" aria-hidden="true" class="text-accent-600 dark:text-accent-400" />
+            {{ selectedDataset.type === 'imported' ? '最近导入' : selectedDataset.type === 'feed' ? '最近抓取' : '数据来源' }}
+          </h2>
+          <template v-if="selectedDataset.type === 'imported'">
+            <ImportBatchHistory v-if="canReadHistory" :dataset-id="selectedDataset.id" :limit="3" />
+            <p v-else class="rounded-lg bg-ink-850 p-3 text-sm text-ink-400">当前账号没有查看导入记录的权限。</p>
+            <div v-if="canReadHistory" class="mt-auto flex justify-end">
+              <Button size="sm" :to="{ name: 'data', query: { tab: 'import', dataset: selectedDataset.id }, hash: '#import-history' }">
+                查看导入记录 <ArrowRight :size="13" aria-hidden="true" />
+              </Button>
+            </div>
+          </template>
+          <template v-else-if="selectedDataset.type === 'feed'">
+            <div class="space-y-2 rounded-lg bg-ink-850 p-3 text-sm text-ink-300">
+              <p v-if="selectedDataset.feedLastError" role="status" class="flex items-start gap-2 text-red-600 dark:text-red-400">
+                <AlertTriangle :size="15" aria-hidden="true" class="mt-0.5 shrink-0" />
+                <span class="break-words">抓取失败：{{ selectedDataset.feedLastError }}</span>
+              </p>
+              <template v-if="selectedDataset.feedLastAt">
+                <p>最近成功抓取：{{ formatTime(selectedDataset.feedLastAt) }}</p>
+                <p>新增 {{ selectedDataset.feedLastCount }} 条评论</p>
+              </template>
+              <p v-else>暂无成功抓取记录。</p>
+            </div>
+          </template>
+          <div v-else class="space-y-2 rounded-lg bg-ink-850 p-3 text-sm text-ink-300">
+            <p>{{ typeLabel[selectedDataset.type] }}</p>
+            <p v-if="selectedDataset.createdAt" class="text-ink-500">创建于 {{ formatTime(selectedDataset.createdAt) }}</p>
+          </div>
+        </Card>
+        <Card class="space-y-4 p-4 sm:p-5">
+          <h2 class="flex items-center gap-2 text-base font-semibold text-ink-100">
+            <Activity :size="17" aria-hidden="true" class="text-accent-600 dark:text-accent-400" />常用操作
+          </h2>
+          <div class="grid gap-2.5">
+            <Button variant="primary" :to="{ name: 'data', query: { tab: 'comments', dataset: selectedDataset.id } }">
+              <MessagesSquare :size="15" aria-hidden="true" />查看评论
+            </Button>
+            <Button v-if="selectedDataset.type === 'imported' ? canReadHistory : isAdmin" :to="{ name: 'data', query: { tab: 'import', dataset: selectedDataset.id } }">
+              <FileUp :size="15" aria-hidden="true" />{{ selectedDataset.type === 'imported' ? '继续导入' : '导入数据' }}
+            </Button>
+            <Button :to="{ name: 'problems', query: { dataset: selectedDataset.id }, hash: '#workflow-task' }">
+              <Activity :size="15" aria-hidden="true" />分析
+            </Button>
+          </div>
+        </Card>
+      </div>
+    </template>
   </div>
 </template>

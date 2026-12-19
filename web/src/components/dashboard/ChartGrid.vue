@@ -10,7 +10,7 @@ import { Activity, Info, MessageSquareText, Radar, Tags, X } from 'lucide-vue-ne
 
 import type { DatasetStats } from '@/api/types'
 import EChart from '@/components/EChart.vue'
-import { Card, CardHeader, Skeleton } from '@/components/ui'
+import { Button, Card, CardHeader, Skeleton } from '@/components/ui'
 
 import NotAnalyzed from './NotAnalyzed.vue'
 import PeriodComparison from './PeriodComparison.vue'
@@ -57,7 +57,7 @@ const topicEvents = { click: onTopicClick }
       class="mb-3 flex items-center gap-2 rounded-lg border border-amber-600/50 bg-amber-100 px-3.5 py-2.5 text-[13px] text-amber-800 dark:border-amber-800/40 dark:bg-amber-950/20 dark:text-amber-300"
     >
       <Info :size="14" class="shrink-0" />
-      <p>该数据集尚未分析（{{ stats.total }} 条评论待处理）。<RouterLink :to="{ name: 'problems', query: { dataset: datasetId }, hash: '#workflow-task' }" class="underline">前往问题处理</RouterLink>启动分析后可查看情感、趋势和主题。</p>
+      <p>该数据集尚未分析（{{ stats.total }} 条评论待处理）。<Button size="sm" :to="{ name: 'problems', query: { dataset: datasetId }, hash: '#workflow-task' }">前往问题处理</Button>启动分析后可查看情感、趋势和主题。</p>
     </div>
     <div class="grid gap-4 lg:grid-cols-2">
       <Card>
