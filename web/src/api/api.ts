@@ -16,7 +16,6 @@ import type {
   DatasetInfo,
   DatasetReport,
   DatasetStats,
-  ImportBatch,
   ImportComment,
   ProblemCard,
   ProblemComment,
@@ -36,22 +35,6 @@ export const createScenarioDataset = (scenarioId: string, name?: string) =>
   post<{ id: string; count: number }>('/datasets', { scenarioId, name })
 export const importComments = (comments: ImportComment[], name?: string, platform?: string) =>
   post<{ id: string; count: number }>('/datasets', { comments, name, platform })
-export const createImportProject = (name: string, fileName: string, comments: ImportComment[]) =>
-  post<{ datasetId: string; batch: ImportBatch }>(
-    '/datasets/import-batches',
-    {
-      name,
-      fileName,
-      comments,
-    },
-  )
-export const appendImportBatch = (datasetId: string, fileName: string, comments: ImportComment[]) =>
-  post<{ datasetId: string; batch: ImportBatch }>(
-    `/datasets/${datasetId}/import-batches`,
-    { fileName, comments },
-  )
-export const listImportBatches = (datasetId: string) =>
-  get<{ batches: ImportBatch[] }>(`/datasets/${datasetId}/import-batches`).then((r) => r.batches)
 export const deleteDataset = (id: string) => del<{ ok: boolean }>(`/datasets/${id}`)
 
 // URL 定时抓取

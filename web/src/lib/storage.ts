@@ -22,14 +22,6 @@ export function writeStorage(key: string, value: string): void {
   }
 }
 
-export function removeStorage(key: string): void {
-  try {
-    localStorage.removeItem(key)
-  } catch {
-    /* noop */
-  }
-}
-
 /** 读 JSON：不存在 / 解析失败时返回 fallback，绝不抛异常 */
 export function readJson<T>(key: string, fallback: T): T {
   const raw = readStorage(key)

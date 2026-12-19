@@ -74,18 +74,6 @@ export interface ImportComment {
   timestamp?: string
 }
 
-export interface ImportBatch {
-  id: string
-  datasetId: string
-  fileName: string
-  totalCount: number
-  addedCount: number
-  skippedCount: number
-  failedCount: number
-  errors: string[]
-  createdAt: string
-}
-
 export type ProblemStatus = 'pending' | 'in_progress' | 'resolved' | 'ignored'
 export type ProblemPriority = 'low' | 'medium' | 'high'
 export interface ProblemPeriodCounts {

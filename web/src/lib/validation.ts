@@ -24,8 +24,6 @@ export const analysisRunSchema = z.object({
   model: z.string().trim().min(1, '尚未配置模型名称').max(128, '模型名称过长'),
   temperature: z.number({ invalid_type_error: 'temperature 必须为数字' }).min(0, 'temperature 需在 0 ~ 2 之间').max(2, 'temperature 需在 0 ~ 2 之间'),
 })
-export type AnalysisRunInput = z.infer<typeof analysisRunSchema>
-
 // ============ 设置页：AI 服务配置（对应后端 createAnalysisBodySchema） ============
 
 /**
@@ -49,34 +47,12 @@ export const aiSettingsSchema = z.object({
   model: z.string().trim().max(128),
   temperature: z.number().min(0).max(2, 'temperature 需在 0 ~ 2 之间'),
 })
-export type AiSettingsInput = z.infer<typeof aiSettingsSchema>
-
 // ============ 导入页：粘贴导入（对应后端 createDatasetBodySchema 的 comments 分支） ============
 
 export const pasteImportSchema = z.object({
   name: z.string().trim().max(100).optional(),
   comments: z.array(z.string().trim().min(1).max(2000)).min(1).max(5000),
 })
-export type PasteImportInput = z.infer<typeof pasteImportSchema>
-
-// ============ 导入页：CSV 导入（每条评论字段同后端 importCommentSchema,content 可缺省由解析层兜底） ============
-
-export const csvImportRowSchema = z.object({
-  content: z.string().max(2000).optional(),
-  text: z.string().max(2000).optional(),
-  author: z.string().max(64).optional(),
-  platform: z.string().max(64).optional(),
-  sentiment: z.enum(SENTIMENTS).optional(),
-  sourceId: z.string().max(191).optional(),
-  sourceUrl: z.string().max(1000).optional(),
-  timestamp: z.string().optional(),
-})
-
-export const csvImportSchema = z.object({
-  rows: z.array(csvImportRowSchema).min(1).max(5000),
-})
-export type CsvImportInput = z.infer<typeof csvImportSchema>
-
 // ============ 导入页：URL 定时抓取（对应后端 createDatasetBodySchema 的 feed 分支） ============
 
 export const feedImportSchema = z.object({
@@ -92,8 +68,6 @@ export const feedImportSchema = z.object({
     ),
   intervalMin: z.coerce.number().int().min(1).max(1440, '抓取间隔需在 1 ~ 1440 分钟之间'),
 })
-export type FeedImportInput = z.infer<typeof feedImportSchema>
-
 // ============ 告警中心：创建规则（对应后端 createRuleBodySchema） ============
 
 export const alertRuleSchema = z
@@ -114,8 +88,6 @@ export const alertRuleSchema = z
       ctx.addIssue({ code: 'custom', message: '敏感关键词规则必须填写关键词', path: ['keyword'] })
     }
   })
-export type AlertRuleInput = z.infer<typeof alertRuleSchema>
-
 // ============ 工具 ============
 
 /** 把 ZodError 摊平成 { 字段路径: 第一条错误信息 }，便于表单逐字段展示 */
