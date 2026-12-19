@@ -16,7 +16,6 @@ import {
 import { get, post } from '@/api/client'
 import type { AlertContext, ProblemCard, ProblemComment } from '@/api/types'
 import type {
-  ProblemCategory,
   ProblemDetailData,
   ProblemTab,
   ProblemUpdatePayload,
@@ -40,7 +39,6 @@ export function useProblems(
   const busy = ref(false)
   const error = ref('')
   const interactionBusy = computed(() => busy.value || workflowActive.value)
-  const category = ref<ProblemCategory>('problem')
   const selectedComments = ref<string[]>([])
 
   const cards = ref<ProblemCard[]>([])
@@ -146,7 +144,6 @@ export function useProblems(
       cards.value = []
       unassigned.value = []
       unassignedTotal.value = 0
-      category.value = 'problem'
       selectedId.value = ''
       detailPage.value = 1
       detail.value = null
@@ -250,24 +247,6 @@ export function useProblems(
       selectCard(card.id)
       newTitle.value = ''
     }, '问题卡片已创建')
-  }
-
-  async function moveComment(commentId: string, destination: 'praise' | string) {
-    await act(
-      async () => {
-        let target = destination
-        if (destination === 'praise') {
-          const response = await post<{ problem: ProblemCard }>(
-            `/datasets/${datasetId.value}/problems/praise`,
-            {},
-          )
-          target = response.problem.id
-        }
-        await assignProblemComment(datasetId.value, target, commentId)
-      },
-      '评论已移动',
-      false,
-    )
   }
 
   async function saveCard(payload: ProblemUpdatePayload) {
@@ -389,7 +368,6 @@ export function useProblems(
   return {
     error,
     interactionBusy,
-    category,
     selectedComments,
     cards,
     selectedId,
@@ -405,7 +383,6 @@ export function useProblems(
     members,
     refreshAll,
     addCard,
-    moveComment,
     saveCard,
     dismissRecurrence,
     assign,

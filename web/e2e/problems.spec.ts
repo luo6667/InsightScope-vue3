@@ -431,6 +431,45 @@ test('linked feedback remains accessible after removing merge controls', async (
   await expect(page.getByText('当前页归类来源', { exact: false })).toHaveCount(0)
 })
 
+test('problem feedback shows assignment sources and batches the selected comments', async ({ page }) => {
+  const linkedComments = [
+    { ...comments[0], assignmentSource: 'ai', assignmentEvidence: '配送延迟' },
+    { ...comments[1], assignmentSource: 'manual' },
+  ]
+  await page.route('**/api/datasets/7/problems/3?page=*', route => route.fulfill({
+    json: { problem: { ...cards[2], commentCount: 2 }, comments: linkedComments, events: [], page: 1 },
+  }))
+  await page.route('**/api/datasets/7/problems/3/comments/batch', route => route.fulfill({
+    json: { results: comments.map(comment => ({ commentId: comment.id, ok: true })) },
+  }))
+
+  await page.getByRole('button', { name: /发货问题/ }).click()
+  const panel = page.getByRole('tabpanel')
+  await expect(panel.getByText('AI 建议经人工确认：配送延迟')).toBeVisible()
+  await expect(panel.getByText('人工归类', { exact: true })).toBeVisible()
+  const selectPage = panel.getByRole('checkbox', { name: '全选当前页' })
+  const selectedCount = panel.getByText('已选 2 条', { exact: true })
+  const batchRequest = () => page.waitForRequest(request =>
+    request.method() === 'POST' && request.url().endsWith('/problems/3/comments/batch'),
+  )
+
+  await selectPage.check()
+  await expect(selectedCount).toBeVisible()
+  const unassign = batchRequest()
+  await panel.getByRole('button', { name: '批量移出', exact: true }).click()
+  expect((await unassign).postDataJSON()).toEqual({ action: 'unassign', commentIds: ['10', '11'] })
+  await expect(panel.getByText('已选 0 条', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: /^未归类/ }).click()
+  await page.getByRole('combobox', { name: '归入问题' }).selectOption('3')
+  await selectPage.check()
+  await expect(selectedCount).toBeVisible()
+  const assign = batchRequest()
+  await panel.getByRole('button', { name: '批量归入', exact: true }).click()
+  expect((await assign).postDataJSON()).toEqual({ action: 'assign', commentIds: ['10', '11'] })
+  await expect(panel.getByText('已选 0 条', { exact: true })).toBeVisible()
+})
+
 test('dashboard loads the deferred charts', async ({ page }) => {
   await page.route('**/api/datasets/7/stats**', (route) => route.fulfill({ json: { total: 2, analyzed: 2, sentiment: { pos: 1, neu: 0, neg: 1 }, topics: [{ name: '物流', count: 1 }], keywords: [], trend: [] } }))
   await page.route('**/api/datasets/7/comments**', (route) => route.fulfill({ json: { comments: [], total: 0, page: 1 } }))

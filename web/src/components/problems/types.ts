@@ -7,9 +7,7 @@ import type {
 } from '@/api/types'
 import type { SessionUser } from '@/lib/auth'
 
-export type ProblemCategory = 'problem' | 'praise'
 export type ProblemTab = 'unassigned' | 'linked' | 'history'
-export type ReviewFilter = 'all' | 'ai' | 'automation' | 'rule' | 'legacy'
 
 export const problemStatusLabels: Record<ProblemStatus, string> = {
   pending: '待研判', in_progress: '处理中', resolved: '已解决', ignored: '忽略',

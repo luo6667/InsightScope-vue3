@@ -90,7 +90,6 @@ watch(
 const {
   error,
   interactionBusy,
-  category,
   selectedComments,
   cards,
   selectedId,
@@ -106,7 +105,6 @@ const {
   members,
   refreshAll,
   addCard,
-  moveComment,
   saveCard,
   dismissRecurrence,
   assign,
@@ -510,11 +508,9 @@ watch(workflowActive, (running, previous) => {
               v-model:unassigned-page="unassignedPage"
               v-model:selected-comments="selectedComments"
               :dataset-id="datasetId"
-              :category="category"
               :selected-id="selectedId"
               :detail="showUnassigned ? null : currentDetail"
               :tab-scope="showUnassigned ? 'unassigned' : 'problem'"
-              :cards="cards"
               :unassigned="unassigned"
               :unassigned-total="unassignedTotal"
               :members="members"
@@ -522,7 +518,6 @@ watch(workflowActive, (running, previous) => {
               :interaction-busy="interactionBusy"
               @assign="assign"
               @unassign="unassign"
-              @move-comment="moveComment"
               @batch="batchComments"
             />
             <ProblemWikiPanel

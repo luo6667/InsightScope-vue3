@@ -2,25 +2,17 @@
 import { ArrowRight, MessageSquare } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 
-import type { ProblemCard, ProblemComment } from '@/api/types'
+import type { ProblemComment } from '@/api/types'
 import { Button } from '@/components/ui'
 import type { SessionUser } from '@/lib/auth'
 import { formatTime } from '@/lib/format'
 
-import {
-  memberName,
-  type ProblemCategory,
-  type ProblemDetailData,
-  type ProblemTab,
-  type ReviewFilter,
-} from './types'
+import { memberName, type ProblemDetailData, type ProblemTab } from './types'
 
 const props = defineProps<{
   datasetId: string
-  category: ProblemCategory
   selectedId: string
   detail: ProblemDetailData | null
-  cards: ProblemCard[]
   unassigned: ProblemComment[]
   unassignedTotal: number
   members: SessionUser[]
@@ -32,7 +24,6 @@ const props = defineProps<{
 defineEmits<{
   assign: [commentId: string]
   unassign: [commentId: string]
-  moveComment: [commentId: string, destination: 'praise' | string]
   batch: [action: 'assign' | 'unassign']
 }>()
 
@@ -43,29 +34,16 @@ const selectedComments = defineModel<string[]>('selectedComments', { required: t
 
 const listScroll = ref<HTMLElement | null>(null)
 const expandedComments = ref(new Set<string>())
-const reviewFilter = ref<ReviewFilter>('all')
-const praiseMoveTarget = ref('')
 
 const hasUnassignedNext = computed(() => unassignedPage.value * 20 < props.unassignedTotal)
 const tabs = computed(() => [
   { id: 'unassigned', label: '未归类', count: props.unassignedTotal },
   { id: 'linked', label: '已关联', count: props.detail?.problem.commentCount ?? 0 },
-  ...(props.category === 'problem'
-    ? [{ id: 'history', label: '处理记录', count: props.detail?.events.length ?? 0 } as const]
-    : []),
+  { id: 'history', label: '处理记录', count: props.detail?.events.length ?? 0 },
 ] as const)
-const visibleLinkedComments = computed(() =>
-  (props.detail?.comments ?? []).filter(
-    (comment) =>
-      reviewFilter.value === 'all' ||
-      (reviewFilter.value === 'legacy'
-        ? !comment.assignmentSource || comment.assignmentSource === 'legacy'
-        : comment.assignmentSource === reviewFilter.value),
-  ),
-)
 const currentPageComments = computed(() =>
   activeTab.value === 'linked'
-    ? visibleLinkedComments.value
+    ? props.detail?.comments ?? []
     : activeTab.value === 'unassigned'
       ? props.unassigned
       : [],
@@ -100,7 +78,6 @@ watch(
     activeTab,
     detailPage,
     unassignedPage,
-    reviewFilter,
   ],
   () => {
     selectedComments.value = []
@@ -165,31 +142,11 @@ defineExpose({
         >{{ activeTab === 'linked' ? '批量移出' : '批量归入' }}</Button
       >
     </div>
-    <p v-if="category === 'praise' && !detail" class="text-sm text-ink-400">
-      暂无好评；确认 AI 好评建议后会显示在这里。
-    </p>
-    <p v-else-if="activeTab === 'linked' && !detail" role="status" class="text-sm text-ink-400">正在加载关联反馈…</p>
+    <p v-if="activeTab === 'linked' && !detail" role="status" class="text-sm text-ink-400">正在加载关联反馈…</p>
     <template v-else-if="activeTab === 'linked' && detail">
-      <!-- @deprecated 保留旧归类来源筛选，问题处理页统一显示当前页评论。 -->
-      <label v-if="false" class="mb-2 flex items-center gap-2 text-xs text-ink-400"
-        >当前页归类来源
-        <select
-          v-model="reviewFilter"
-          class="rounded-lg border border-ink-700 bg-ink-900 p-1 text-ink-100"
-        >
-          <option value="all">全部</option>
-          <option value="ai">AI 建议</option>
-          <option value="automation">AI 自动流程</option>
-          <option value="rule">规则整理</option>
-          <option value="legacy">历史无依据</option>
-        </select>
-      </label>
       <p v-if="!detail.comments.length" class="text-sm text-ink-400">暂无关联评论。</p>
-      <p v-else-if="!visibleLinkedComments.length" class="text-sm text-ink-400">
-        当前页没有符合条件的评论。
-      </p>
       <div
-        v-for="comment in visibleLinkedComments"
+        v-for="comment in detail.comments"
         :key="comment.id"
         class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-3 rounded-lg border border-ink-800 px-3 py-3 text-sm text-ink-200 sm:px-4"
       >
@@ -243,15 +200,6 @@ defineExpose({
             target="_blank"
             rel="noopener noreferrer"
             >外部原文</Button>
-          <!-- @deprecated 隐藏好评卡入口，保留写入与既有归类数据，待正面情感维度承接。 -->
-          <Button
-            v-if="false"
-            size="sm"
-            variant="outline"
-            :disabled="interactionBusy"
-            @click="$emit('moveComment', comment.id, 'praise')"
-            >移入好评</Button
-          >
           <Button
             v-if="canHandle"
             size="sm"
@@ -261,23 +209,6 @@ defineExpose({
           >
             移出
           </Button>
-        </div>
-        <div v-if="canHandle && category === 'praise'" class="mt-2 flex gap-2">
-          <select
-            v-model="praiseMoveTarget"
-            aria-label="选择问题类型"
-            class="rounded-lg border border-ink-700 bg-ink-900 p-1"
-          >
-            <option value="">选择问题类型</option>
-            <option v-for="card in cards" :key="card.id" :value="card.id">{{ card.title }}</option>
-          </select>
-          <Button
-            size="sm"
-            variant="ghost"
-            :disabled="interactionBusy || !praiseMoveTarget"
-            @click="$emit('moveComment', comment.id, praiseMoveTarget)"
-            >移入问题</Button
-          >
         </div>
         </div>
       </div>
