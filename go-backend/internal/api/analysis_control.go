@@ -133,7 +133,9 @@ func (s Server) resetAnalysis(c *gin.Context) {
 		if err := tx.Where("datasetId = ?", datasetID).Delete(&data.AnalysisJob{}).Error; err != nil {
 			return err
 		}
-		change := tx.Model(&data.Comment{}).Where("datasetId = ?", datasetID).Updates(map[string]any{"analyzed": false, "sentiment": "neu", "sentimentScore": 0, "topics": "[]", "keywords": "[]"})
+		change := tx.Model(&data.Comment{}).Where("datasetId = ?", datasetID).Updates(map[string]any{
+			"analyzed": false, "sentiment": "neu", "sentimentScore": 0, "topics": "[]", "keywords": "[]", "sentimentDimensions": nil,
+		})
 		affected = change.RowsAffected
 		if change.Error != nil {
 			return change.Error

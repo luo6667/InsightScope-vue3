@@ -20,6 +20,7 @@ import { Badge, Button, Input } from '@/components/ui'
 import { useDatasets } from '@/composables/useData'
 import { errMsg } from '@/lib/errors'
 import { formatTime } from '@/lib/format'
+import { dimensionPolarityLabels, sentimentDimensionKeys, sentimentDimensionLabels } from '@/lib/sentimentDimensions'
 
 const props = defineProps<{
   datasetId: string
@@ -29,6 +30,13 @@ const props = defineProps<{
 }>()
 const { data: datasets } = useDatasets()
 const canEdit = computed(() => datasets.value?.find((row) => row.id === props.datasetId)?.permissions?.includes('edit_comments') ?? false)
+const dimensions = computed(() => {
+  const entries = props.comment?.sentimentDimensions
+  return sentimentDimensionKeys.flatMap((dimension) => {
+    const polarity = entries?.[dimension]
+    return polarity ? [{ dimension, label: sentimentDimensionLabels[dimension], polarity: dimensionPolarityLabels[polarity] }] : []
+  })
+})
 
 const sentimentOptions = [
   {
@@ -116,7 +124,7 @@ const save = async () => {
         :animate="{ opacity: 1, y: 0, scale: 1 }"
         :exit="{ opacity: 0, y: 8, scale: 0.98 }"
         :transition="{ duration: 0.18 }"
-        class="w-full max-w-lg rounded-2xl border border-ink-700 bg-ink-900 p-5 shadow-2xl"
+        class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-ink-700 bg-ink-900 p-5 shadow-2xl"
         @click.stop
       >
         <div class="flex items-center justify-between">
@@ -150,8 +158,17 @@ const save = async () => {
           </div>
         </div>
 
+        <section v-if="dimensions.length" class="mt-4" aria-label="AI 分维度情感">
+          <h3 class="mb-1.5 text-[13px] font-medium text-ink-300">AI 分维度情感</h3>
+          <ul class="flex flex-wrap gap-1.5">
+            <li v-for="row in dimensions" :key="row.dimension">
+              <Badge>{{ row.label }} · {{ row.polarity }}</Badge>
+            </li>
+          </ul>
+        </section>
+
         <div v-if="canEdit" class="mt-4">
-          <div class="mb-1.5 text-[13px] font-medium text-ink-300">手动修正情感</div>
+          <div class="mb-1.5 text-[13px] font-medium text-ink-300">手动修正总体情感</div>
           <div class="flex gap-2">
             <button
               v-for="o in sentimentOptions"

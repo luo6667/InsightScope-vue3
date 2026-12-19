@@ -136,7 +136,8 @@ func workflowModel(before func(string), invalid *bool) *http.Client {
 		if stage == "analysis" {
 			results := make([]map[string]any, strings.Count(user, "\n"))
 			for i := range results {
-				results[i] = map[string]any{"sentiment": "neu", "sentimentScore": 0, "topics": []string{"产品"}, "keywords": []string{"反馈"}}
+				results[i] = map[string]any{"sentiment": "neu", "sentimentScore": 0, "topics": []string{"产品"}, "keywords": []string{"反馈"},
+					"sentimentDimensions": map[string]string{"quality": "pos", "delivery": "neg"}}
 			}
 			raw, _ := json.Marshal(results)
 			content = string(raw)
@@ -206,6 +207,10 @@ func TestWorkflowEndToEndMySQL(t *testing.T) {
 	}
 	if job.Status != "completed" || job.Total != 3 || job.ReportID == nil || len(job.Ciphertext) != 0 {
 		t.Fatalf("job=%+v", job)
+	}
+	var analyzed data.Comment
+	if err := db.First(&analyzed, rows[0].ID).Error; err != nil || analyzed.SentimentDimensions["quality"] != "pos" || analyzed.SentimentDimensions["delivery"] != "neg" {
+		t.Fatalf("workflow dimensions=%+v, err=%v", analyzed.SentimentDimensions, err)
 	}
 	var links []data.ProblemCommentLink
 	if err := db.Where("commentId IN ?", []uint64{rows[0].ID, rows[1].ID, rows[2].ID, rows[3].ID}).Find(&links).Error; err != nil {

@@ -15,6 +15,7 @@ import {
 import OverviewStats from '@/components/dashboard/OverviewStats.vue'
 import { periodParams, validPeriod } from '@/components/dashboard/periods'
 import RecentComments from '@/components/dashboard/RecentComments.vue'
+import SentimentDimensions from '@/components/dashboard/SentimentDimensions.vue'
 import type { RangeValue } from '@/components/dashboard/types'
 import DatasetPicker from '@/components/DatasetPicker.vue'
 import { EmptyState, PageHeader } from '@/components/ui'
@@ -146,6 +147,7 @@ const handleSaved = () => {
 
     <template v-if="datasetId && current">
       <OverviewStats :stats="stats" :current="current" />
+      <SentimentDimensions v-if="stats?.sentimentDimensions" :stats="stats" />
       <DashboardReplay
         v-if="demoMode"
         :dataset-id="datasetId"

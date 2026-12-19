@@ -1,3 +1,4 @@
+import type { SentimentDimensionCounts, SentimentDimensions } from '../lib/sentimentDimensions'
 import type { Sentiment } from '../lib/validation'
 import { RULE_TYPES } from '../lib/validation'
 
@@ -33,6 +34,7 @@ export interface CommentRow {
   timestamp: string
   sentiment: Sentiment
   sentimentScore: number
+  sentimentDimensions?: SentimentDimensions | null
   topics: string[]
   keywords: string[]
   analyzed: boolean
@@ -42,6 +44,8 @@ export interface DatasetStats {
   total: number
   analyzed: number
   sentiment: Record<Sentiment, number>
+  sentimentDimensions?: SentimentDimensionCounts
+  sentimentDimensionComments?: number
   topics: { name: string; count: number }[]
   keywords: { word: string; count: number }[]
   trend: { date: string; pos: number; neu: number; neg: number; total: number }[]

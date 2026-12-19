@@ -60,7 +60,7 @@ func (s Server) getStats(c *gin.Context) {
 			return
 		}
 		fingerprint := sha256.Sum256([]byte(c.Request.URL.RawQuery))
-		cacheKey = "insight:stats:v2:" + c.Param("id") + ":" + strconv.FormatUint(version, 10) + ":" + hex.EncodeToString(fingerprint[:])
+		cacheKey = "insight:stats:v3:" + c.Param("id") + ":" + strconv.FormatUint(version, 10) + ":" + hex.EncodeToString(fingerprint[:])
 		cacheCtx, cancel := context.WithTimeout(c.Request.Context(), 200*time.Millisecond)
 		cached, err := s.StatsRedis.Get(cacheCtx, cacheKey).Bytes()
 		cancel()
@@ -77,7 +77,7 @@ func (s Server) getStats(c *gin.Context) {
 		query = query.Where("timestamp <= ?", to)
 	}
 	var rows []data.Comment
-	if err := query.Select("sentiment", "topics", "timestamp", "analyzed", "keywords").Find(&rows).Error; err != nil {
+	if err := query.Select("sentiment", "sentimentDimensions", "topics", "timestamp", "analyzed", "keywords").Find(&rows).Error; err != nil {
 		c.JSON(500, gin.H{"error": "服务器内部错误"})
 		return
 	}
@@ -86,11 +86,22 @@ func (s Server) getStats(c *gin.Context) {
 	topicOrder := make(map[string]int)
 	trend := make(map[string]*trendDay)
 	analyzed := 0
+	dimensionComments := 0
+	dimensions := make(map[string]map[string]int)
 	keywordSets := make([][]string, 0, len(rows))
 	for _, row := range rows {
 		if row.Analyzed {
 			analyzed++
 			keywordSets = append(keywordSets, row.Keywords)
+			if len(row.SentimentDimensions) > 0 {
+				dimensionComments++
+			}
+			for dimension, polarity := range row.SentimentDimensions {
+				if dimensions[dimension] == nil {
+					dimensions[dimension] = make(map[string]int)
+				}
+				dimensions[dimension][polarity]++
+			}
 		}
 		if _, ok := sentiment[row.Sentiment]; ok {
 			sentiment[row.Sentiment]++
@@ -135,6 +146,7 @@ func (s Server) getStats(c *gin.Context) {
 	}
 	sort.Slice(trendList, func(i, j int) bool { return trendList[i].Date < trendList[j].Date })
 	payload := gin.H{"total": len(rows), "analyzed": analyzed, "sentiment": sentiment,
+		"sentimentDimensions": dimensions, "sentimentDimensionComments": dimensionComments,
 		"topics": topicList, "keywords": analysis.CountKeywords(keywordSets, 20), "trend": trendList}
 	encoded, err := json.Marshal(payload)
 	if err != nil {

@@ -217,6 +217,46 @@ test('an append member maps and previews CSV, follows the async job across tabs,
   await expect(page.getByText(/任务 #42 · succeeded · 已处理 3 \/ 3/)).toBeVisible()
 })
 
+test('shows contrasting AI dimensions in comment detail and on the mobile dashboard', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 })
+  await mockData(page, 'member', ['view'])
+  const feedback = {
+    ...comment('101', '商品质量好但送得慢'),
+    analyzed: true,
+    sentimentDimensions: { quality: 'pos', delivery: 'neg' },
+  }
+  await page.route('**/api/datasets/7/comments?*', (route) =>
+    route.fulfill({ json: { comments: [feedback], total: 1, page: 1 } }),
+  )
+  await page.route('**/api/datasets/7/stats**', (route) =>
+    route.fulfill({
+      json: {
+        total: 1,
+        analyzed: 1,
+        sentiment: { pos: 0, neu: 0, neg: 1 },
+        sentimentDimensions: { quality: { pos: 1 }, delivery: { neg: 1 } },
+        sentimentDimensionComments: 1,
+        topics: [],
+        keywords: [],
+        trend: [],
+      },
+    }),
+  )
+  await page.goto('/data?tab=comments&dataset=7')
+  await page.getByRole('button', { name: /商品质量好但送得慢/ }).click()
+  const detail = page.getByRole('region', { name: 'AI 分维度情感' })
+  await expect(detail.getByText('产品质量与稳定性 · 正面')).toBeVisible()
+  await expect(detail.getByText('物流与交付 · 负面')).toBeVisible()
+  await expect(detail.getByText('价格与促销')).toHaveCount(0)
+  await page.goto('/dashboard?dataset=7')
+  await expect(page.getByText('1 条评论有维度结果，同一条可计入多个维度。')).toBeVisible()
+  await expect(page.getByRole('term').filter({ hasText: '产品质量与稳定性' })).toBeVisible()
+  await expect(page.getByRole('term').filter({ hasText: '物流与交付' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('comments keep server filtering, paging, and virtual scrolling in the data tab', async ({
   page,
 }) => {

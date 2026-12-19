@@ -205,10 +205,7 @@ func (s Server) analyzeWorkflowBatch(ctx context.Context, db *gorm.DB, job data.
 					updates["status"] = "failed"
 					updates["errorMessage"] = "情感与主题分析失败，可重试"
 				} else {
-					r := results[i]
-					topics, _ := json.Marshal(r.Topics)
-					keywords, _ := json.Marshal(r.Keywords)
-					if err := tx.Model(&comment).Updates(map[string]any{"analyzed": true, "sentiment": r.Sentiment, "sentimentScore": r.Score, "topics": string(topics), "keywords": string(keywords)}).Error; err != nil {
+					if err := tx.Model(&comment).Where("analyzed = ?", false).Updates(results[i].CommentUpdates()).Error; err != nil {
 						return err
 					}
 				}

@@ -66,6 +66,8 @@ type Comment struct {
 	SourceID       string    `gorm:"column:sourceId"`
 	CreatedAt      time.Time `gorm:"column:createdAt"`
 	UpdatedAt      time.Time `gorm:"column:updatedAt"`
+
+	SentimentDimensions map[string]string `gorm:"column:sentimentDimensions;serializer:json;-:migration"`
 }
 
 func (Comment) TableName() string { return "comments" }

@@ -118,6 +118,7 @@ func TestApplyRecordsVersionAfterSchemaChange(t *testing.T) {
 		{"038_problem_wiki.sql", "CREATE TABLE IF NOT EXISTS wiki_pages"},
 		{"039_wiki_links.sql", "CREATE TABLE IF NOT EXISTS wiki_links"},
 		{"040_wiki_timeline.sql", "CREATE TABLE IF NOT EXISTS wiki_timeline"},
+		{"041_comment_sentiment_dimensions.sql", "ALTER TABLE comments ADD COLUMN sentimentDimensions JSON NULL"},
 	} {
 		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM schema_migrations").WithArgs(item.version).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 		mock.ExpectExec(item.prefix).WillReturnResult(sqlmock.NewResult(0, 0))
