@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"insightscope/go-backend/internal/data"
 )
@@ -98,6 +100,14 @@ func (s Server) createDatasetReport(c *gin.Context) {
 }
 
 func (s Server) deleteDatasetReport(c *gin.Context) {
+	s.deleteReport(c, &data.DatasetReport{})
+}
+
+func (s Server) deleteProblemReport(c *gin.Context) {
+	s.deleteReport(c, &data.ProblemReport{})
+}
+
+func (s Server) deleteReport(c *gin.Context, report any) {
 	id, ok := feedID(c)
 	if !ok {
 		return
@@ -107,14 +117,27 @@ func (s Server) deleteDatasetReport(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "报告 ID 不合法"})
 		return
 	}
-	result := s.DB.WithContext(c.Request.Context()).Where("id = ? AND datasetId = ?", reportID, strconv.FormatUint(id, 10)).Delete(&data.DatasetReport{})
-	if result.Error != nil {
-		c.JSON(500, gin.H{"error": "服务器内部错误"})
-		return
-	}
-	if result.RowsAffected == 0 {
+	datasetID := strconv.FormatUint(id, 10)
+	err = s.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		result := tx.Where("id = ? AND datasetId = ?", reportID, datasetID).Delete(report)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		if _, weekly := report.(*data.DatasetReport); weekly {
+			return tx.Model(&data.WorkflowJob{}).Where("datasetId = ? AND reportId = ?", datasetID, reportID).Update("reportId", nil).Error
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
 		c.JSON(404, gin.H{"error": "报告不存在"})
-		return
+	case err != nil:
+		_ = c.Error(err)
+		c.JSON(500, gin.H{"error": "服务器内部错误"})
+	default:
+		c.JSON(200, gin.H{"ok": true})
 	}
-	c.JSON(200, gin.H{"ok": true})
 }

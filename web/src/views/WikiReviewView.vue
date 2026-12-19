@@ -18,6 +18,7 @@ import {
 } from '@/api/wiki'
 import { Button, Card, Input, PageHeader, Skeleton, Textarea } from '@/components/ui'
 import WikiBody from '@/components/wiki/WikiBody.vue'
+import WikiDeleteButton from '@/components/wiki/WikiDeleteButton.vue'
 import WikiLinksPanel from '@/components/wiki/WikiLinksPanel.vue'
 import { errMsg } from '@/lib/errors'
 import { useSettingsStore } from '@/stores/settings'
@@ -186,8 +187,10 @@ function retry() {
     <Skeleton v-if="isPending" class="h-56 w-full" />
     <p v-else-if="error" role="alert" class="text-sm text-red-400">{{ error.message }}</p>
     <template v-else-if="page && form">
-      <Button size="sm" :to="wikiSource(page)"
-        >查看来源问题卡片</Button>
+      <div class="flex flex-wrap items-center gap-3">
+        <Button size="sm" :to="wikiSource(page)">查看来源问题卡片</Button>
+        <WikiDeleteButton :key="page.id" :page="page" />
+      </div>
       <div
         v-if="generating"
         role="status"

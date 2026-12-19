@@ -2,17 +2,19 @@
 import { Clock, FileDown, FileText, Loader2, SquareStop, Trash2, Wand2 } from 'lucide-vue-next'
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { LocationQueryRaw } from 'vue-router'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import {
   createProblemReport,
   deleteDatasetReport,
+  deleteProblemReport,
   listDatasetReports,
   listProblemReports,
   saveDatasetReport,
 } from '@/api/api'
 import type { DatasetReport, ProblemReport } from '@/api/types'
+import ConfirmationDialog from '@/components/ConfirmationDialog.vue'
 import DatasetPicker from '@/components/DatasetPicker.vue'
 import ReportMarkdown from '@/components/ReportMarkdown.vue'
 import { Button, Card, CardHeader, EmptyState, PageHeader } from '@/components/ui'
@@ -20,6 +22,7 @@ import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useDatasets, useDatasetStats } from '@/composables/useData'
 import { useWorkflow } from '@/composables/useWorkflow'
 import { streamChat } from '@/lib/ai'
+import { getCurrentUser } from '@/lib/auth'
 import { REPORT_HISTORY_KEY } from '@/lib/constants'
 import { downloadText } from '@/lib/download'
 import { errMsg } from '@/lib/errors'
@@ -42,6 +45,8 @@ function loadLegacyHistory(): SavedReport[] {
 
 const { datasetId, setDatasetId } = useCurrentDataset()
 const route = useRoute()
+const router = useRouter()
+const isAdmin = getCurrentUser()?.role === 'admin'
 const { active: workflowActive } = useWorkflow(datasetId)
 const settings = useSettingsStore()
 
@@ -91,6 +96,8 @@ watch(
 )
 const problemReports = ref<ProblemReport[]>([])
 const activeProblemReport = ref<ProblemReport | null>(null)
+const pendingDelete = ref<{ tab: ReportTab; id: string; datasetId: string } | null>(null)
+const deletingReport = ref(false)
 const creatingProblemReport = ref(false)
 const problemError = ref<string | null>(null)
 const abortRef = shallowRef<AbortController | null>(null)
@@ -106,6 +113,7 @@ watch(
     weeklyError.value = null
     problemReports.value = []
     activeProblemReport.value = null
+    pendingDelete.value = null
     problemError.value = null
     // 切换数据集时终止仍在跑的旧流
     abortRef.value?.abort()
@@ -258,15 +266,41 @@ const exportMd = (text: string, title = '舆情周报') => {
   )
 }
 
-const removeHistory = async (id: string) => {
-  const currentDataset = datasetId.value
+function confirmReportDelete(tab: ReportTab, id: string) {
+  if (!isAdmin || deletingReport.value || !datasetId.value) return
+  pendingDelete.value = { tab, id, datasetId: datasetId.value }
+}
+
+async function removeReport() {
+  const target = pendingDelete.value
+  if (!isAdmin || !target || deletingReport.value || target.datasetId !== datasetId.value) return
+  pendingDelete.value = null
+  const { tab, id, datasetId: currentDataset } = target
+  const error = tab === 'processing' ? problemError : weeklyError
+  error.value = null
+  deletingReport.value = true
   try {
-    await deleteDatasetReport(currentDataset, id)
+    await (tab === 'processing' ? deleteProblemReport : deleteDatasetReport)(currentDataset, id)
     if (datasetId.value !== currentDataset) return
-    history.value = history.value.filter((h) => h.id !== id)
-    if (selectedHistoryId.value === id) selectedHistoryId.value = ''
+    if (tab === 'processing') {
+      problemReports.value = problemReports.value.filter((row) => row.id !== id)
+      if (activeProblemReport.value?.id === id) activeProblemReport.value = null
+      await loadProblemReports(currentDataset)
+    } else {
+      if (!generating.value && history.value.find((row) => row.id === id)?.content === report.value) {
+        report.value = ''
+      }
+      history.value = history.value.filter((row) => row.id !== id)
+      if (selectedHistoryId.value === id) selectedHistoryId.value = ''
+      if (linkedReportId.value === id) {
+        await router.replace({ query: { ...route.query, tab: 'weekly', report: undefined }, hash: route.hash })
+      }
+      await loadReports(currentDataset)
+    }
   } catch (e) {
-    if (datasetId.value === currentDataset) weeklyError.value = errMsg(e)
+    if (datasetId.value === currentDataset) error.value = errMsg(e)
+  } finally {
+    deletingReport.value = false
   }
 }
 
@@ -359,6 +393,13 @@ const historyTitle = computed(() => {
           <Button size="sm" variant="outline" @click="exportMd(activeProblemReport.content, '处理报告')">
             <FileDown :size="14" />导出 Markdown
           </Button>
+          <Button
+            v-if="isAdmin"
+            size="sm"
+            variant="danger"
+            :disabled="deletingReport"
+            @click="confirmReportDelete('processing', activeProblemReport.id)"
+          >删除处理报告</Button>
         </div>
         <ReportMarkdown :content="activeProblemReport.content" />
         <div
@@ -492,10 +533,11 @@ const historyTitle = computed(() => {
                 导出
               </button>
               <button
-                v-if="canGenerate"
+                v-if="isAdmin"
                 aria-label="删除历史报告"
+                :disabled="deletingReport"
                 class="rounded px-2 py-0.5 text-[11px] text-ink-400 hover:text-red-600 dark:hover:text-red-400"
-                @click="removeHistory(h.id)"
+                @click="confirmReportDelete('weekly', h.id)"
               >
                 <Trash2 :size="11" />
               </button>
@@ -504,5 +546,14 @@ const historyTitle = computed(() => {
         </div>
       </div>
     </section>
+    <ConfirmationDialog
+      v-if="pendingDelete"
+      :title="pendingDelete.tab === 'processing' ? '删除处理报告' : '删除周报'"
+      message="此操作会永久删除这份报告。"
+      confirm-label="确认删除"
+      danger
+      :on-confirm="removeReport"
+      :on-cancel="() => { pendingDelete = null }"
+    />
   </div>
 </template>

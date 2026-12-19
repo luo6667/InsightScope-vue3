@@ -24,6 +24,7 @@ func (s Server) registerWiki(api *gin.RouterGroup) {
 	group.GET("/pages/id/:id", s.readWiki)
 	group.GET("/pages/by-card/:problemId", s.wikiForCard)
 	group.PUT("/pages/:id", s.updateWiki)
+	group.DELETE("/pages/:id", s.requireAdmin, s.deleteWiki)
 	group.POST("/pages/:id/preview", s.previewWiki)
 	group.POST("/pages/:id/publish", s.changeWikiStatus(wiki.Published))
 	group.POST("/pages/:id/archive", s.changeWikiStatus(wiki.Archived))
@@ -302,6 +303,23 @@ func (s Server) changeWikiStatus(status string) gin.HandlerFunc {
 			return wiki.ChangeStatus(tx, page, status, problemActor(c))
 		})
 	}
+}
+
+func (s Server) deleteWiki(c *gin.Context) {
+	id, ok := wikiID(c, "id")
+	if !ok {
+		return
+	}
+	result := s.DB.WithContext(c.Request.Context()).Delete(&data.WikiPage{}, id)
+	if result.Error != nil {
+		wikiError(c, result.Error)
+		return
+	}
+	if result.RowsAffected == 0 {
+		wikiError(c, gorm.ErrRecordNotFound)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (s Server) suggestWikiLinks(c *gin.Context) {

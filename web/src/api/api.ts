@@ -118,6 +118,8 @@ export const createProblemReport = (datasetId: string) =>
   post<{ report: ProblemReport }>(`/datasets/${datasetId}/problem-reports`, {}).then(
     (r) => r.report,
   )
+export const deleteProblemReport = (datasetId: string, reportId: string) =>
+  del<{ ok: boolean }>(`/datasets/${datasetId}/problem-reports/${reportId}`)
 export const getStats = (datasetId: string, params?: Record<string, unknown>) =>
   get<DatasetStats>(`/datasets/${datasetId}/stats`, params)
 export const listDatasetReports = (datasetId: string) =>

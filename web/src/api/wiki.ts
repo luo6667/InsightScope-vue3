@@ -145,6 +145,7 @@ export const publishWiki = (id: string) =>
   post<{ page: WikiPage }>('/wiki/pages/' + encodeURIComponent(id) + '/publish')
 export const archiveWiki = (id: string) =>
   post<{ page: WikiPage }>('/wiki/pages/' + encodeURIComponent(id) + '/archive')
+export const deleteWiki = (id: string) => del<void>('/wiki/pages/' + encodeURIComponent(id))
 export const suggestWikiLinks = (id: string) =>
   get<{ links: WikiLink[] }>('/wiki/pages/' + encodeURIComponent(id) + '/suggest-links')
 export const addWikiLink = (id: string, link: Pick<WikiLink, 'to_page_id' | 'link_type'>) =>

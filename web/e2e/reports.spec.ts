@@ -41,7 +41,7 @@ const stats = {
   trend: [{ date: '2026-12-10', pos: 1, neu: 1, neg: 2 }],
 }
 
-async function mockReports(page: Page, canGenerate = true) {
+async function mockReports(page: Page, canGenerate = true, role: 'admin' | 'member' = 'member') {
   const snapshots = [oldSnapshot]
   const weeklies = [oldWeekly]
   const weeklyWrites: { sourceKey: string; datasetName: string; content: string }[] = []
@@ -59,7 +59,7 @@ async function mockReports(page: Page, canGenerate = true) {
             id: '1',
             username: 'tester',
             displayName: '报告测试',
-            role: 'member',
+            role,
             active: true,
           },
           csrfToken: 'test',
@@ -80,6 +80,10 @@ async function mockReports(page: Page, canGenerate = true) {
       if (request.method() === 'GET') return route.fulfill({ json: { reports: snapshots } })
       snapshots.unshift(newSnapshot)
       return route.fulfill({ status: 201, json: { report: newSnapshot } })
+    }
+    if (path === '/api/datasets/7/problem-reports/31' && request.method() === 'DELETE') {
+      snapshots.splice(snapshots.findIndex((report) => report.id === '31'), 1)
+      return route.fulfill({ json: { ok: true } })
     }
     if (path === '/api/datasets/7/reports') {
       if (request.method() === 'GET') return route.fulfill({ json: { reports: weeklies } })
@@ -134,6 +138,7 @@ test('processing reports open by default and keep snapshot links, generation, hi
   await expect(page.getByRole('button', { name: '生成 AI 周报' })).toHaveCount(0)
   await processing.getByRole('button', { name: /1 个问题/ }).click()
   await expect(processing.getByRole('heading', { name: '既有处理快照' })).toBeVisible()
+  await expect(processing.getByRole('button', { name: '删除处理报告' })).toHaveCount(0)
   await expect(processing.getByRole('heading', { name: '配送问题', level: 3 })).toBeVisible()
   await expect(processing.getByRole('listitem').getByText('仍在处理')).toBeVisible()
   await expect(processing.locator('[data-report-preview="raw"]')).toHaveCount(0)
@@ -167,7 +172,7 @@ test('processing reports open by default and keep snapshot links, generation, hi
 test('weekly streaming survives a tab switch and keeps migration, saved history, export, and deletion', async ({
   page,
 }) => {
-  const { weeklyWrites } = await mockReports(page)
+  const { weeklyWrites } = await mockReports(page, true, 'admin')
   await page.addInitScript(() => {
     localStorage.setItem(
       'insight-ai-settings:1',
@@ -256,10 +261,26 @@ test('weekly streaming survives a tab switch and keeps migration, saved history,
       '舆情周报',
     )
     await oldRow.getByRole('button', { name: '删除历史报告' }).click()
+    await page.getByRole('dialog', { name: '删除周报' }).getByRole('button', { name: '确认删除' }).click()
     await expect(weekly.getByRole('button', { name: /历史周报样本/ })).toHaveCount(0)
   } finally {
     releaseStream()
   }
+})
+
+test('an administrator can delete a processing report after confirming', async ({ page }) => {
+  await mockReports(page, true, 'admin')
+  await page.goto('/reports?dataset=7&tab=processing')
+  await page.getByRole('button', { name: /1 个问题/ }).click()
+  await expect(page.getByRole('heading', { name: '既有处理快照' })).toBeVisible()
+  await page.getByRole('button', { name: '删除处理报告' }).click()
+  const confirmation = page.getByRole('dialog', { name: '删除处理报告' })
+  await confirmation.getByRole('button', { name: '取消' }).click()
+  await expect(page.getByRole('heading', { name: '既有处理快照' })).toBeVisible()
+  await page.getByRole('button', { name: '删除处理报告' }).click()
+  await confirmation.getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByRole('button', { name: /1 个问题/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '既有处理快照' })).toHaveCount(0)
 })
 
 test('legacy report links open the weekly tab for read-only members and preserve the URL across tabs', async ({

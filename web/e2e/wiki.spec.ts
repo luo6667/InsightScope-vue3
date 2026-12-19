@@ -127,6 +127,11 @@ async function fixture(page: Page, initial: 'pending' | 'resolved' = 'pending', 
       wiki.content_md = markdown(wiki)
       return send({ page: wiki })
     }
+    if (path === '/api/wiki/pages/21' && method === 'DELETE' && wiki) {
+      wiki = null
+      links = []
+      return route.fulfill({ status: 204 })
+    }
     if (path === '/api/wiki/pages/21/publish' && wiki) {
       wiki.status = 'published'
       wiki.published_at = now
@@ -402,4 +407,21 @@ test('refreshing Wiki links keeps unsaved draft fields and preview', async ({ pa
   await expect(preview.getByText(localReply, { exact: true })).toBeVisible()
   await expect(page.getByText('有未保存修改', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '发布知识页' })).toBeDisabled()
+})
+
+test('an administrator can permanently delete a Wiki entry', async ({ page }) => {
+  await fixture(page, 'resolved')
+  await page.goto('/problems?dataset=7&problem=11')
+  await page.getByRole('button', { name: '生成 Wiki 草稿', exact: true }).click()
+  await expect(page.getByRole('button', { name: '删除 Wiki', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '发布知识页' }).click()
+  await expect(page).toHaveURL(/\/wiki\/card-11$/)
+  await page.getByRole('button', { name: '删除 Wiki', exact: true }).click()
+  const confirmation = page.getByRole('dialog', { name: '删除 Wiki' })
+  await confirmation.getByRole('button', { name: '取消' }).click()
+  await expect(page).toHaveURL(/\/wiki\/card-11$/)
+  await page.getByRole('button', { name: '删除 Wiki', exact: true }).click()
+  await confirmation.getByRole('button', { name: '确认删除' }).click()
+  await expect(page).toHaveURL(/\/wiki\?status=published$/)
+  await expect(page.getByText('没有符合条件的知识页')).toBeVisible()
 })

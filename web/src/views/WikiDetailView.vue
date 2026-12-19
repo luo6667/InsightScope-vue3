@@ -14,6 +14,7 @@ import {
 import ConfirmationDialog from '@/components/ConfirmationDialog.vue'
 import { Badge, Button, Card, PageHeader, Skeleton } from '@/components/ui'
 import WikiBody from '@/components/wiki/WikiBody.vue'
+import WikiDeleteButton from '@/components/wiki/WikiDeleteButton.vue'
 import WikiLinksPanel from '@/components/wiki/WikiLinksPanel.vue'
 import { errMsg } from '@/lib/errors'
 
@@ -119,10 +120,11 @@ async function archive() {
               >
             </div>
             <div
-              v-if="data.canManage && data.page.status !== 'archived'"
+              v-if="data.canManage"
               class="flex flex-wrap items-center gap-3"
             >
               <Button size="sm"
+                v-if="data.page.status !== 'archived'"
                 :to="{ name: 'wiki-review', params: { id: data.page.id } }"
                 >{{ data.page.status === 'draft' ? '审核草稿' : '编辑知识页' }}</Button>
               <Button
@@ -133,6 +135,7 @@ async function archive() {
                 @click="confirming = true"
                 >归档</Button
               >
+              <WikiDeleteButton :key="data.page.id" :page="data.page" />
             </div>
             <p v-if="actionError" role="alert" class="text-sm text-red-400">{{ actionError }}</p>
           </Card>
