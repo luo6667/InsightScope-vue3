@@ -106,13 +106,12 @@ function appendToNote() {
   evidence.value = []
   error.value = ''
 }
+defineExpose({ generate, canGenerate: () => !props.disabled && !busy.value && !draft.value })
 </script>
 
 <template>
-  <section aria-label="AI 问题研判" class="mt-3 flex flex-col items-start gap-2">
-    <Button size="sm" variant="outline" :disabled="disabled || busy || !!draft" @click="generate">
-      {{ busy ? '正在生成研判草稿…' : '生成 AI 研判草稿' }}
-    </Button>
+  <section v-show="busy || error || draft || evidence.length" aria-label="AI 问题研判" class="mt-3 flex flex-col items-start gap-2">
+    <p v-if="busy" role="status" class="text-xs text-ink-400">正在生成研判草稿…</p>
     <p v-if="error" role="alert" class="text-xs text-red-600 dark:text-red-400">{{ error }}</p>
     <template v-if="draft || evidence.length">
       <label class="w-full text-xs text-ink-400">

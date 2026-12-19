@@ -131,7 +131,7 @@ test('an append member maps and previews CSV, follows the async job across tabs,
     id: '42',
     datasetId: '7',
     status: 'running',
-    totalCount: 2,
+    totalCount: 3,
     processedCount: 0,
     addedCount: 0,
     skippedCount: 0,
@@ -141,9 +141,10 @@ test('an append member maps and previews CSV, follows the async job across tabs,
   const finished = {
     ...job,
     status: 'succeeded',
-    processedCount: 2,
+    processedCount: 3,
     addedCount: 1,
     skippedCount: 1,
+    failedCount: 1,
   }
   let complete = false
   await page.route('**/api/import-previews', async (route) => {
@@ -155,10 +156,10 @@ test('an append member maps and previews CSV, follows the async job across tabs,
       json: {
         preview: {
           id: 'preview-42',
-          totalCount: 2,
+          totalCount: 3,
           validCount: 2,
-          invalidCount: 0,
-          errors: [],
+          invalidCount: 1,
+          errors: ['第 4 行缺少评论内容'],
           samples: [{ row: 2, content: '导入预检样本', author: 'A' }],
         },
       },
@@ -189,12 +190,13 @@ test('an append member maps and previews CSV, follows the async job across tabs,
   await page.locator('input[type=file]').setInputFiles({
     name: 'feedback.csv',
     mimeType: 'text/csv',
-    buffer: Buffer.from('response,作者\n导入预检样本,A\n重复反馈,B'),
+    buffer: Buffer.from('response,作者\n导入预检样本,A\n重复反馈,B\n,C'),
   })
   await expect(page.getByRole('combobox', { name: '作者', exact: true })).toHaveValue('作者')
   await page.getByRole('combobox', { name: '评论内容（必填）' }).selectOption('response')
   await page.getByRole('button', { name: '预检 CSV' }).click()
   await expect(page.getByText('第 2 行：导入预检样本')).toBeVisible()
+  await expect(page.getByText('第 4 行缺少评论内容')).toBeVisible()
   await page.getByRole('button', { name: '确认并开始导入' }).click()
   await expect(page.getByText(/任务 #42 · running/)).toBeVisible()
 
@@ -202,7 +204,7 @@ test('an append member maps and previews CSV, follows the async job across tabs,
   await tabs.getByRole('link', { name: '评论' }).click()
   complete = true
   await tabs.getByRole('link', { name: '导入' }).click()
-  await expect(page.getByText('新增 1 · 重复跳过 1 · 无效 0')).toBeVisible()
+  await expect(page.getByText('新增 1 · 重复跳过 1 · 无效 1')).toBeVisible()
   await expect(page.getByRole('link', { name: '查看问题卡片' })).toHaveAttribute(
     'href',
     '/problems?dataset=7',
@@ -212,7 +214,7 @@ test('an append member maps and previews CSV, follows the async job across tabs,
 
   await page.reload()
   await page.getByRole('button', { name: '#42 succeeded' }).click()
-  await expect(page.getByText(/任务 #42 · succeeded · 已处理 2 \/ 2/)).toBeVisible()
+  await expect(page.getByText(/任务 #42 · succeeded · 已处理 3 \/ 3/)).toBeVisible()
 })
 
 test('comments keep server filtering, paging, and virtual scrolling in the data tab', async ({

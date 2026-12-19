@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { useResizeObserver } from '@vueuse/core'
-import { ChevronRight, Layers3, Plus } from 'lucide-vue-next'
+import { onClickOutside, useResizeObserver } from '@vueuse/core'
+import { ChevronDown, Layers3, Plus } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import type { LocationQueryRaw } from 'vue-router'
 import { useRoute } from 'vue-router'
 
 import { getWikiForCard } from '@/api/wiki'
@@ -12,6 +13,7 @@ import ProblemAlertCard from '@/components/problems/ProblemAlertCard.vue'
 import ProblemCardList from '@/components/problems/ProblemCardList.vue'
 import ProblemCommentPanel from '@/components/problems/ProblemCommentPanel.vue'
 import ProblemDetailPanel from '@/components/problems/ProblemDetailPanel.vue'
+import ProblemQualityPanel from '@/components/problems/ProblemQualityPanel.vue'
 import ProblemWikiPanel from '@/components/problems/ProblemWikiPanel.vue'
 import type { ProblemUpdatePayload } from '@/components/problems/types'
 import { Button, Card, EmptyState, Input, PageHeader } from '@/components/ui'
@@ -20,13 +22,36 @@ import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useDatasets } from '@/composables/useData'
 import { useProblems } from '@/composables/useProblems'
 import { useWorkflow } from '@/composables/useWorkflow'
+import { analysisRunSchema, firstError } from '@/lib/validation'
+import { useSettingsStore } from '@/stores/settings'
 
 const { datasetId, setDatasetId } = useCurrentDataset()
 const { data: datasets } = useDatasets()
-const { active: workflowActive } = useWorkflow(datasetId)
 const route = useRoute()
+const qualityActive = computed(() => route.query.tab === 'quality')
+const cardsDatasetId = computed(() => qualityActive.value ? '' : datasetId.value)
+const canViewQuality = computed(() => datasets.value?.some(
+  (row) => row.id === datasetId.value && row.permissions?.includes('view'),
+))
+const { active: workflowActive } = useWorkflow(cardsDatasetId)
 
-const showAuxiliary = ref(false)
+function tabLink(quality: boolean) {
+  const query: LocationQueryRaw = { ...route.query }
+  if (query.dataset === undefined && datasetId.value) query.dataset = datasetId.value
+  if (quality) query.tab = 'quality'
+  else delete query.tab
+  return { name: 'problems', query, hash: route.hash }
+}
+
+const showAi = ref(false)
+const aiMenu = ref<HTMLElement | null>(null)
+const settings = useSettingsStore()
+const modelError = computed(() => {
+  const parsed = analysisRunSchema.safeParse(settings.$state)
+  return parsed.success ? '' : firstError(parsed.error)
+})
+const workflow = ref<InstanceType<typeof WorkflowPanel> | null>(null)
+const problemDetail = ref<InstanceType<typeof ProblemDetailPanel> | null>(null)
 const aiAssistBusy = ref(false)
 const aiAssistRef = ref<InstanceType<typeof ProblemAiAssist> | null>(null)
 const cardListRef = ref<InstanceType<typeof ProblemCardList> | null>(null)
@@ -41,6 +66,7 @@ const canHandle = computed(
       ?.find((row) => row.id === datasetId.value)
       ?.permissions?.includes('manage_problems') ?? false,
 )
+const canAnalyze = computed(() => datasets.value?.find((row) => row.id === datasetId.value)?.permissions?.includes('run_analysis'))
 const isSynthetic = computed(
   () => datasets.value?.find((row) => row.id === datasetId.value)?.type === 'synthetic',
 )
@@ -82,7 +108,42 @@ const {
   batchComments,
   selectCard,
   handleMerged,
-} = useProblems(datasetId, workflowActive, commentPanelRef)
+} = useProblems(cardsDatasetId, workflowActive, commentPanelRef)
+
+const aiActions = computed(() => [
+  {
+    label: '一键自动分析',
+    description: workflow.value?.canRun ? '批量分析未归类评论，自动归类并生成报告。' : '需要分析、问题处理和报告生成权限。',
+    disabled: !workflow.value?.canStart,
+    run: () => workflow.value?.start(),
+  },
+  {
+    label: 'AI 整理',
+    description: '生成归类与合并建议，确认后写入。',
+    disabled: !assistInputsReady.value || interactionBusy.value || aiAssistBusy.value,
+    run: () => aiAssistRef.value?.startAssist(),
+  },
+  {
+    label: '生成 AI 研判草稿',
+    description: selectedId.value ? '依据关联评论拟写研判，核对后可追加到备注。' : '先选择有关联评论的问题卡片。',
+    disabled: !problemDetail.value?.canGenerateTriage(),
+    run: () => problemDetail.value?.generateTriage(),
+  },
+  {
+    label: '生成 Wiki 草稿',
+    description: detail.value?.problem.status === 'resolved' ? '根据处理记录生成待审核知识页。' : '选择已解决的问题后可生成待审核草稿。',
+    disabled: !wikiPanelRef.value?.canGenerate,
+    run: () => wikiPanelRef.value?.generate(),
+  },
+])
+onClickOutside(aiMenu, () => { showAi.value = false })
+watch([datasetId, qualityActive], () => { showAi.value = false })
+
+function runAi(action: (typeof aiActions.value)[number]) {
+  if (modelError.value || action.disabled) return
+  showAi.value = false
+  void action.run()
+}
 
 let active = true
 onBeforeUnmount(() => { active = false })
@@ -130,7 +191,29 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
         />
       </template>
     </PageHeader>
-    <EmptyState v-if="!datasetId" class="mt-8" title="选择数据集" desc="导入评论后可整理问题卡片">
+    <nav aria-label="问题处理标签" class="mt-4 flex gap-2 border-b border-ink-800">
+      <RouterLink
+        v-for="tab in [{ label: '问题卡片', quality: false }, { label: '归类评估', quality: true }]"
+        :key="tab.label"
+        v-slot="{ href, navigate }"
+        :to="tabLink(tab.quality)"
+        custom
+      >
+        <a
+          :href="href"
+          :aria-current="qualityActive === tab.quality ? 'page' : undefined"
+          class="border-b-2 px-4 py-2 text-sm font-medium"
+          :class="qualityActive === tab.quality ? 'border-accent-500 text-accent-600 dark:text-accent-400' : 'border-transparent text-ink-400 hover:text-ink-100'"
+          @click="navigate"
+          >{{ tab.label }}</a
+        >
+      </RouterLink>
+    </nav>
+    <template v-if="qualityActive">
+      <ProblemQualityPanel v-if="canViewQuality" :dataset-id="datasetId" />
+      <EmptyState v-else-if="datasets" class="mt-8" title="选择有查看权限的数据集" />
+    </template>
+    <EmptyState v-else-if="!datasetId" class="mt-8" title="选择数据集" desc="导入评论后可整理问题卡片">
       <template #icon><Layers3 :size="26" /></template>
       <template #action>
         <RouterLink
@@ -159,7 +242,10 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
         :interaction-busy="interactionBusy"
         @assign="assign"
       />
-      <div class="mt-5 flex flex-wrap items-center gap-2">
+      <p v-if="(canHandle || canAnalyze) && modelError" role="status" class="mt-3 text-xs text-amber-600 dark:text-amber-400">
+        {{ modelError }}。<RouterLink to="/settings" class="underline">前往模型设置</RouterLink>
+      </p>
+      <div class="relative mt-5 flex flex-wrap items-center gap-2">
         <Input
           v-model="newTitle"
           class="max-w-xs"
@@ -173,38 +259,40 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
           @click="addCard"
           ><Plus :size="14" />创建问题</Button
         >
-        <div
-          v-if="canHandle"
-          class="flex h-12 w-full min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:thin] sm:w-auto sm:flex-1"
-        >
+        <div v-if="canHandle" ref="aiMenu" @keydown.esc="showAi = false">
           <button
             type="button"
-            class="flex h-9 shrink-0 items-center gap-1 rounded px-1 text-sm text-ink-400 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-accent-500"
-            :aria-expanded="showAuxiliary"
-            aria-controls="problem-auxiliary"
-            @click="showAuxiliary = !showAuxiliary"
+            class="flex h-8 items-center gap-1 rounded-lg border border-ink-700 px-3 text-sm text-ink-100 focus-visible:outline-2 focus-visible:outline-accent-500"
+            :aria-expanded="showAi"
+            aria-controls="problem-ai-actions"
+            @click="showAi = !showAi"
           >
-            <ChevronRight :size="14" :class="{ 'rotate-90': showAuxiliary }" />辅助操作
+            AI <ChevronDown :size="14" />
           </button>
           <div
-            v-show="showAuxiliary"
-            id="problem-auxiliary"
-            class="flex shrink-0 items-center gap-2 whitespace-nowrap"
+            v-show="showAi"
+            id="problem-ai-actions"
+            class="absolute left-0 top-full z-30 mt-2 w-full max-w-xs space-y-1 rounded-xl border border-ink-700 bg-ink-900 p-2 shadow-xl"
+            @keydown.esc.stop="showAi = false"
           >
-            <Button
-              size="sm"
-              variant="outline"
-              :disabled="!assistInputsReady || interactionBusy || aiAssistBusy"
-              @click="aiAssistRef?.startAssist()"
+            <button
+              v-for="(action, index) in aiActions"
+              :key="action.label"
+              type="button"
+              :aria-label="action.label"
+              :aria-describedby="`ai-action-desc-${index}`"
+              :disabled="!!modelError || action.disabled"
+              class="w-full rounded-lg px-2.5 py-2 text-left hover:bg-ink-800 disabled:opacity-50"
+              @click="runAi(action)"
             >
-              AI 整理
-            </Button>
-            <span class="text-xs text-ink-500">归类与合并建议需分别确认后写入</span>
+              <span class="block text-sm text-ink-100">{{ action.label }}</span>
+              <span :id="`ai-action-desc-${index}`" class="mt-0.5 block text-xs text-ink-300">{{ action.description }}</span>
+            </button>
           </div>
         </div>
       </div>
       <section id="workflow-task" ref="workflowSection" aria-label="分析任务" class="scroll-mt-4">
-        <WorkflowPanel :dataset-id="datasetId" />
+        <WorkflowPanel ref="workflow" :dataset-id="datasetId" external-start />
       </section>
       <ProblemAiAssist
         ref="aiAssistRef"
@@ -234,6 +322,7 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
           <Card class="p-5 lg:min-h-[470px]">
             <ProblemDetailPanel
               v-if="detail && category === 'problem'"
+              ref="problemDetail"
               :dataset-id="datasetId"
               :selected-id="selectedId"
               :detail="detail"

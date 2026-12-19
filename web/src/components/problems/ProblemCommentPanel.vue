@@ -166,7 +166,8 @@ defineExpose({
       暂无好评；确认 AI 好评建议后会显示在这里。
     </p>
     <template v-else-if="activeTab === 'linked' && detail">
-      <label class="mb-2 flex items-center gap-2 text-xs text-ink-400"
+      <!-- @deprecated 保留旧归类来源筛选，问题处理页统一显示当前页评论。 -->
+      <label v-if="false" class="mb-2 flex items-center gap-2 text-xs text-ink-400"
         >当前页归类来源
         <select
           v-model="reviewFilter"
@@ -237,8 +238,9 @@ defineExpose({
             class="text-accent-400 underline"
             >外部原文</a
           >
+          <!-- @deprecated 隐藏好评卡入口，保留写入与既有归类数据，待正面情感维度承接。 -->
           <Button
-            v-if="canHandle && category === 'problem'"
+            v-if="false"
             size="sm"
             variant="outline"
             :disabled="interactionBusy"

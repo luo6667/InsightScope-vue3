@@ -264,6 +264,7 @@ export function useProblems(
     }, '问题卡片已创建')
   }
 
+  /** @deprecated 旧好评卡切换和归属逻辑保留，后续由正面情感维度承接。 */
   function switchCategory(value: ProblemCategory) {
     if (category.value === value) {
       activeTab.value = 'linked'

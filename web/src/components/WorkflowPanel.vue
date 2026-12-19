@@ -13,7 +13,7 @@ import { errMsg } from '@/lib/errors'
 import { analysisRunSchema, firstError } from '@/lib/validation'
 import { useSettingsStore } from '@/stores/settings'
 
-const props = defineProps<{ datasetId: string }>()
+const props = defineProps<{ datasetId: string; externalStart?: boolean }>()
 const settings = useSettingsStore()
 const modelValidation = computed(() => analysisRunSchema.safeParse(settings.$state))
 const modelConfigError = computed(() => modelValidation.value.success ? '' : firstError(modelValidation.value.error))
@@ -25,6 +25,11 @@ const canAnalyze = computed(() => permissions.value.includes('run_analysis'))
 const required: DatasetPermission[] = ['view', 'run_analysis', 'manage_problems', 'generate_reports']
 const canRun = computed(() => required.every((permission) => permissions.value.includes(permission)))
 const busy = ref(false)
+const canStart = computed(() => canRun.value && !busy.value && !active.value && !isPending.value && !queryError.value && !modelConfigError.value)
+function start() {
+  if (canStart.value) void action('start')
+}
+defineExpose({ start, canStart, canRun })
 const error = ref('')
 const showItems = ref(false)
 const page = ref(1)
@@ -79,9 +84,9 @@ function confirmAction() {
   <Card v-if="datasetId" class="my-4 p-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div><h2 class="text-sm font-medium text-ink-100">一键 AI 自动分析</h2><p class="mt-1 text-xs text-ink-400">分析未归类评论 → 自动归类问题与好评 → 生成报告。当前任务范围固定，之后新增评论留到下次。</p></div>
-      <Button v-if="canRun" size="sm" variant="primary" :disabled="busy || active || isPending || !!queryError || !!modelConfigError" @click="action('start')">一键自动分析</Button>
+      <Button v-if="canRun && !externalStart" size="sm" variant="primary" :disabled="!canStart" @click="start">一键自动分析</Button>
     </div>
-    <p v-if="canAnalyze && modelConfigError" role="status" class="mt-3 text-sm text-amber-600 dark:text-amber-400">{{ modelConfigError }}。模型设置按账号保存在当前浏览器，历史任务和报告仍可查看。<RouterLink to="/settings" class="ml-1 underline">前往模型设置</RouterLink></p>
+    <p v-if="canAnalyze && modelConfigError && !externalStart" role="status" class="mt-3 text-sm text-amber-600 dark:text-amber-400">{{ modelConfigError }}。模型设置按账号保存在当前浏览器，历史任务和报告仍可查看。<RouterLink to="/settings" class="ml-1 underline">前往模型设置</RouterLink></p>
     <p v-if="error" role="alert" class="mt-3 text-sm text-red-400">{{ error }}</p>
     <p v-if="queryError" role="alert" class="mt-3 text-sm text-red-400">任务状态暂时无法获取，正在重试；请检查服务和数据库迁移。</p>
     <template v-if="job">
@@ -95,6 +100,12 @@ function confirmAction() {
         <Button v-if="canRun && job.status === 'paused'" size="sm" :disabled="busy" @click="action('resume')">继续自动流程</Button>
         <Button v-if="canRun && active" size="sm" variant="danger" :disabled="busy" @click="action('stop')">停止自动流程</Button>
         <Button v-if="canRun && ['failed', 'stopped', 'partial'].includes(job.status)" size="sm" :disabled="busy || !!modelConfigError" @click="action('retry')">重试失败或未完成部分</Button>
+        <RouterLink
+          v-if="job.status === 'completed' || job.status === 'partial'"
+          :to="{ name: 'problems', query: { dataset: datasetId, tab: 'quality' } }"
+          class="inline-flex h-8 items-center justify-center rounded-lg border border-ink-700 px-3 text-xs font-medium text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
+          >查看归类评估</RouterLink
+        >
         <RouterLink v-if="job.reportId" :to="{ name: 'reports', query: { tab: 'weekly', dataset: datasetId, report: String(job.reportId) } }" class="inline-flex h-8 items-center justify-center rounded-lg border border-ink-700 px-3 text-xs font-medium text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500">查看自动报告</RouterLink>
         <Button size="sm" variant="outline" @click="showItems = !showItems">{{ showItems ? '收起结果' : '查看逐条结果' }}</Button>
       </div>

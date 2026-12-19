@@ -5,9 +5,7 @@ import { toast } from 'vue-sonner'
 
 import { listProblems } from '@/api/api'
 import { get, patch, post } from '@/api/client'
-import DatasetPicker from '@/components/DatasetPicker.vue'
-import { Button, Card, Input, PageHeader, Select } from '@/components/ui'
-import { useCurrentDataset } from '@/composables/useCurrentDataset'
+import { Button, Card, Input, Select } from '@/components/ui'
 import { useDatasets } from '@/composables/useData'
 import { formatTime } from '@/lib/format'
 
@@ -51,7 +49,8 @@ type Detail = {
   page: number
   limit: number
 }
-const { datasetId, setDatasetId } = useCurrentDataset()
+const props = defineProps<{ datasetId: string }>()
+const datasetId = computed(() => props.datasetId)
 const { data: datasets } = useDatasets()
 const canLabel = computed(() => {
   const permissions = datasets.value?.find((row) => row.id === datasetId.value)?.permissions ?? []
@@ -191,19 +190,11 @@ async function save(item: Prediction) {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl space-y-5 px-6 py-8">
-    <PageHeader
-      title="归类质量评估"
-      desc="核对 AI 原始判断，计算本轮已核对样本准确率；不代表全部评论的总体准确率。"
-    >
-      <template #extra
-        ><DatasetPicker
-          :datasets="datasets"
-          :dataset-id="datasetId"
-          :on-change="setDatasetId"
-          :show-count="false"
-      /></template>
-    </PageHeader>
+  <section aria-labelledby="quality-heading" class="mt-6 space-y-5">
+    <div>
+      <h2 id="quality-heading" class="text-lg font-semibold text-ink-100">归类质量评估</h2>
+      <p class="mt-1 text-sm text-ink-400">核对 AI 原始判断，查看本轮已核对样本的准确率。</p>
+    </div>
     <template v-if="datasetId">
       <Card class="p-5">
         <div class="flex flex-wrap items-end gap-3">
@@ -393,5 +384,5 @@ async function save(item: Prediction) {
         </Card>
       </template>
     </template>
-  </div>
+  </section>
 </template>

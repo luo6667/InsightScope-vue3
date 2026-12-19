@@ -49,8 +49,7 @@ const router = createRouter({
     {
       path: '/quality',
       name: 'quality',
-      component: () => import('@/views/QualityView.vue'),
-      meta: { title: '归类评估' },
+      redirect: ({ query, hash }) => ({ name: 'problems', query: { ...query, tab: 'quality' }, hash }),
     },
     {
       path: '/wiki',

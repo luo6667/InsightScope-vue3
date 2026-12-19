@@ -253,6 +253,7 @@ test('declining Wiki generation keeps the card resolved', async ({ page }) => {
   await closeProblem(page)
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue('resolved')
+  await page.getByRole('button', { name: 'AI', exact: true }).click()
   await expect(page.getByRole('button', { name: '生成 Wiki 草稿', exact: true })).toBeVisible()
   expect(state.generates).toBe(0)
   expect(state.writes).toBe(1)
@@ -261,6 +262,7 @@ test('declining Wiki generation keeps the card resolved', async ({ page }) => {
 test('a failed Wiki task leaves an editable draft and can be retried', async ({ page }) => {
   const state = await fixture(page, 'resolved', true)
   await page.goto('/problems?dataset=7&problem=11')
+  await page.getByRole('button', { name: 'AI', exact: true }).click()
   await page.getByRole('button', { name: '生成 Wiki 草稿', exact: true }).click()
   await expect(page.getByText('模型请求失败，可重试或手动填写')).toBeVisible()
   await expect(page.getByLabel('症状', { exact: true })).toBeEditable()

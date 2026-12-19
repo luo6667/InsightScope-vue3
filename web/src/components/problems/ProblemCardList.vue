@@ -53,7 +53,8 @@ defineExpose({ updateListPanelHeight })
     class="relative min-h-0 lg:min-h-[470px]"
     :style="{ '--problem-list-max-height': `${listPanelHeight}px` }"
   >
-    <div class="mb-2 flex gap-2" role="tablist" aria-label="反馈类型">
+    <!-- @deprecated 好评维度由后续正面情感维度承接，旧切换和列表暂留。 -->
+    <div v-if="false" class="mb-2 flex gap-2" role="tablist" aria-label="反馈类型">
       <Button
         size="sm"
         :variant="category === 'problem' ? 'primary' : 'outline'"

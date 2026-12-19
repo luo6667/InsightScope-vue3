@@ -12,13 +12,13 @@
 import {
   Bell,
   BookOpen,
-  CheckCheck,
   Database,
   FileText,
   Gauge,
   Layers3,
   LogOut,
   Moon,
+  MoreHorizontal,
   Radar,
   Settings,
   Sun,
@@ -26,11 +26,10 @@ import {
   Users,
 } from 'lucide-vue-next'
 import { motion } from 'motion-v'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { http } from '@/api/client'
-import { useDatasets } from '@/composables/useData'
 import { useTheme } from '@/composables/useTheme'
 import IslandItem from '@/layouts/IslandItem.vue'
 import { clearSession, getCurrentUser, SESSION_CHANGED_EVENT, UNAUTHORIZED_EVENT } from '@/lib/auth'
@@ -54,7 +53,6 @@ const nav: NavItem[] = [
 ]
 
 const route = useRoute()
-const { data: datasets } = useDatasets()
 const { theme, toggleTheme } = useTheme()
 const currentUser = ref(getCurrentUser())
 const syncUser = () => {
@@ -77,9 +75,10 @@ const logout = async () => {
 }
 
 const mobileNav = computed(() => nav.filter((n) => n.mobile))
+const mobileMore = nav.filter((item) => !item.mobile)
+const moreOpen = ref(false)
+watch(() => route.fullPath, () => { moreOpen.value = false })
 const insightNav = nav.slice(3)
-const canAccessQuality = computed(() => route.matched.length > 0 && (currentUser.value?.role === 'admin' || (datasets.value?.some(dataset => dataset.permissions?.includes('view') && dataset.permissions?.includes('manage_problems')) ?? false)))
-const qualityHref = computed(() => typeof route.query.dataset === 'string' ? `/quality?dataset=${encodeURIComponent(route.query.dataset)}` : '/quality')
 const workspaceNav = nav.slice(0, 3)
 const isActive = (to: string) => route.path === to || (to === '/wiki' && route.path.startsWith('/wiki/'))
 </script>
@@ -151,13 +150,6 @@ const isActive = (to: string) => route.path === to || (to === '/wiki' && route.p
           </div>
         </div>
         <IslandItem
-          v-if="canAccessQuality"
-          :to="qualityHref"
-          label="归类评估"
-          :icon="CheckCheck"
-          :active="isActive('/quality')"
-        />
-        <IslandItem
           v-if="currentUser?.role === 'admin'"
           to="/users"
           label="成员管理"
@@ -209,9 +201,16 @@ const isActive = (to: string) => route.path === to || (to === '/wiki' && route.p
           <component :is="item.icon" :size="18" :stroke-width="2" />
           {{ item.label }}
         </RouterLink>
-        <RouterLink v-if="canAccessQuality" :to="qualityHref" class="flex flex-col items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] min-[390px]:px-3" :class="isActive('/quality') ? 'text-accent-600 dark:text-accent-400' : 'text-ink-400'">
-          <CheckCheck :size="18" :stroke-width="2" />质检
-        </RouterLink>
+        <button
+          type="button"
+          class="flex flex-col items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] min-[390px]:px-3"
+          :class="moreOpen || mobileMore.some(item => isActive(item.to)) || isActive('/settings') || isActive('/users') ? 'text-accent-600 dark:text-accent-400' : 'text-ink-400'"
+          :aria-expanded="moreOpen"
+          aria-controls="mobile-more-links"
+          @click="moreOpen = !moreOpen"
+        >
+          <MoreHorizontal :size="18" />更多
+        </button>
         <button
           class="flex flex-col items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] text-ink-400 min-[390px]:px-3"
           @click="toggleTheme"
@@ -220,6 +219,22 @@ const isActive = (to: string) => route.path === to || (to === '/wiki' && route.p
           <Moon v-else :size="18" />
           主题
         </button>
+      </div>
+      <div
+        v-show="moreOpen"
+        id="mobile-more-links"
+        class="absolute bottom-full right-0 mb-2 grid w-44 gap-1 rounded-2xl border border-ink-700 bg-ink-900 p-2 shadow-xl"
+        @keydown.esc="moreOpen = false"
+      >
+        <RouterLink v-for="item in mobileMore" :key="item.to" :to="item.to" class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-100 hover:bg-ink-800" @click="moreOpen = false">
+          <component :is="item.icon" :size="16" />{{ item.label }}
+        </RouterLink>
+        <RouterLink to="/settings" class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-100 hover:bg-ink-800" @click="moreOpen = false">
+          <Settings :size="16" />设置
+        </RouterLink>
+        <RouterLink v-if="currentUser?.role === 'admin'" to="/users" class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-100 hover:bg-ink-800" @click="moreOpen = false">
+          <Users :size="16" />成员管理
+        </RouterLink>
       </div>
     </nav>
 

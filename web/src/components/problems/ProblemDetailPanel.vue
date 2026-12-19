@@ -31,6 +31,11 @@ const editNote = ref('')
 const editAssigneeId = ref('')
 const editDueAt = ref('')
 const editEffectiveAt = ref('')
+const triage = ref<InstanceType<typeof ProblemTriageDraft> | null>(null)
+defineExpose({
+  generateTriage: () => triage.value?.generate(),
+  canGenerateTriage: () => triage.value?.canGenerate() ?? false,
+})
 
 function localDateTime(value: string | null) {
   if (!value) return ''
@@ -125,10 +130,11 @@ function saveCard() {
         detail.problem.commentCount > 0
       "
       :key="datasetId + ':' + selectedId"
+      ref="triage"
       v-model="editNote"
       :dataset-id="datasetId"
       :problem-id="selectedId"
-      :disabled="interactionBusy"
+      :disabled="interactionBusy || workflowActive"
     />
     <Textarea
       v-model="editNote"

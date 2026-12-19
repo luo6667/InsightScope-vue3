@@ -1,4 +1,11 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
+
+async function aiAction(page: Page, name: string) {
+  const toggle = page.getByRole('button', { name: 'AI', exact: true })
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+  return page.getByRole('button', { name, exact: true })
+}
 
 const user = { id: '1', username: 'test', displayName: '测试用户', role: 'admin', active: true }
 const cards = [
@@ -40,7 +47,6 @@ test.beforeEach(async ({ page }) => {
     return route.fulfill({ json: {} })
   })
   await page.goto('/problems?dataset=7')
-  await page.getByText('辅助操作', { exact: true }).click()
 })
 
 for (const width of [1280, 390]) {
@@ -120,7 +126,7 @@ test('problem list adjusts when dataset permissions arrive late', async ({ page 
   await page.reload()
   const list = page.getByRole('region', { name: '问题卡片列表' })
   await expect(list).toBeVisible()
-  const toolbar = page.getByRole('button', { name: '辅助操作' })
+  const toolbar = page.getByRole('button', { name: 'AI', exact: true })
   await expect(toolbar).toBeHidden()
   // Finish the route's vertical entrance animation before releasing the delayed response.
   await expect(page.locator('main > div')).toHaveCSS('opacity', '1')
@@ -134,7 +140,7 @@ test('problem list adjusts when dataset permissions arrive late', async ({ page 
 
 test('AI dialog restores scrolling when the active dataset disappears', async ({ page }) => {
   await page.evaluate(() => { document.body.style.overflow = 'auto' })
-  await page.getByRole('button', { name: 'AI 整理' }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   await expect(page.getByRole('dialog', { name: 'AI 整理' })).toBeVisible()
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden')
   await page.route('**/api/datasets', route => route.fulfill({ json: { datasets: [] } }))
@@ -163,7 +169,8 @@ for (const width of [1280, 390]) {
     const original = page.getByRole('link', { name: '查看原评论', exact: true })
     const praise = page.getByRole('button', { name: '移入好评', exact: true })
     const remove = page.getByRole('button', { name: '移出', exact: true })
-    for (const control of [original, remove, praise]) {
+    await expect(praise).toHaveCount(0)
+    for (const control of [original, remove]) {
       await expect(control).toBeVisible()
       expect(await control.evaluate(element => getComputedStyle(element).borderTopWidth)).toBe('1px')
     }
@@ -220,14 +227,15 @@ for (const width of [1280, 390]) {
 }
 
 test('AI suggestions support filtering, select all, and partial failures', async ({ page }) => {
-  await page.getByRole('button', { name: 'AI 整理' }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   const dialog = page.getByRole('dialog', { name: 'AI 整理' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('物流很慢')).toBeVisible()
   await expect(dialog.getByText('体验很好')).toBeVisible()
-  await dialog.getByLabel('筛选类型').selectOption('praise')
-  await expect(dialog.getByText('物流很慢')).toBeHidden()
-  await expect(dialog.getByText('体验很好')).toBeVisible()
+  await expect(dialog.getByLabel('筛选类型').locator('option[value=praise]')).toHaveCount(0)
+  await dialog.getByLabel('筛选类型').selectOption('existing:1')
+  await expect(dialog.getByText('物流很慢')).toBeVisible()
+  await expect(dialog.getByText('体验很好')).toBeHidden()
   await dialog.getByLabel('筛选类型').selectOption('all')
   await dialog.getByRole('button', { name: '全选筛选结果' }).click()
   await expect(dialog.getByText(/已选 2 条/)).toBeVisible()
@@ -256,7 +264,7 @@ for (const arrival of ['before', 'after', 'before-as-title', 'after-as-title']) 
       expect(route.request().postDataJSON().items[0].problemId).toBe('1')
       return route.fulfill({ json: { results: [{ commentId: '10', ok: true }] } })
     })
-    await page.getByRole('button', { name: 'AI 整理', exact: true }).click()
+    await (await aiAction(page, 'AI 整理')).click()
     const dialog = page.getByRole('dialog', { name: 'AI 整理' })
     if (arrival.startsWith('before')) {
       await expect(dialog.getByLabel('评论归类目标')).toHaveValue(arrival.endsWith('as-title') ? '' : '3')
@@ -286,7 +294,7 @@ test('merge failure preserves comment results and retries only type analysis', a
     commentCalls++
     return route.fulfill(aiStream([{ commentId: '10', kind: 'problem', problemId: '1' }, { commentId: '11', kind: 'praise' }]))
   })
-  await page.getByRole('button', { name: 'AI 整理', exact: true }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   const dialog = page.getByRole('dialog', { name: 'AI 整理' })
   await expect(dialog.getByText('物流很慢')).toBeVisible()
   await expect(dialog.getByRole('button', { name: '确认勾选的建议' })).toBeEnabled()
@@ -306,7 +314,7 @@ test('comment confirmation is independent while type analysis is pending', async
     return route.fulfill(aiStream([{ commentId: '10', kind: 'problem', problemId: '1' }]))
   })
   await page.route('**/api/datasets/7/problems/merge', route => { merges++; return route.fulfill({ json: { ok: true } }) })
-  await page.getByRole('button', { name: 'AI 整理', exact: true }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   const dialog = page.getByRole('dialog', { name: 'AI 整理' })
   await dialog.getByRole('button', { name: '确认勾选的建议' }).click()
   await expect(dialog.getByText(/成功 1 条，失败 0 条/)).toBeVisible()
@@ -336,15 +344,14 @@ test('switching datasets waits for fresh comments before enabling AI', async ({ 
     return route.fulfill(aiStream([{ commentId: '20', kind: 'problem', problemId: '8' }]))
   })
   await page.reload()
-  await page.getByText('辅助操作', { exact: true }).click()
-  await expect(page.getByRole('button', { name: 'AI 整理', exact: true })).toBeEnabled()
+  await expect((await aiAction(page, 'AI 整理'))).toBeEnabled()
   await page.locator('.el-select__wrapper').first().click()
   await page.getByRole('option', { name: '评论集B', exact: true }).click()
   await expect(page).toHaveURL(/dataset=8/)
-  await expect(page.getByRole('button', { name: 'AI 整理', exact: true })).toBeDisabled()
+  await expect((await aiAction(page, 'AI 整理'))).toBeDisabled()
   expect(calls).toBe(0)
   releaseComments()
-  await page.getByRole('button', { name: 'AI 整理', exact: true }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   await expect(page.getByRole('dialog', { name: 'AI 整理' }).getByText('新评论集原文')).toBeVisible()
   expect(calls).toBe(1)
 })
@@ -364,12 +371,12 @@ test('closing analysis isolates late responses from a new session', async ({ pag
     await route.fulfill(aiStream(result)).catch(() => {})
     if (call === 1) oldFinished++
   })
-  await page.getByRole('button', { name: 'AI 整理', exact: true }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   const dialog = page.getByRole('dialog', { name: 'AI 整理' })
   await expect.poll(() => commentsCalls + mergeCalls).toBe(2)
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(dialog).toBeHidden()
-  await page.getByRole('button', { name: 'AI 整理', exact: true }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   await expect(dialog.getByText('建议理由：新一轮结果')).toBeVisible()
   releaseOld()
   await expect.poll(() => oldFinished).toBe(2)
@@ -388,7 +395,7 @@ test('failed merge write keeps the original target until successful confirmation
     mergeWrites++
     return mergeWrites === 1 ? route.fulfill({ status: 500, json: { error: '暂时无法合并' } }) : route.fulfill({ json: { ok: true } })
   })
-  await page.getByRole('button', { name: 'AI 整理', exact: true }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   const dialog = page.getByRole('dialog', { name: 'AI 整理' })
   await expect(dialog.getByLabel('评论归类目标')).toHaveValue('3')
   await dialog.getByRole('button', { name: '确认类型合并' }).click()
@@ -410,7 +417,7 @@ test('saved merge refresh failure retries reads without rerunning AI or merge', 
     return route.fulfill({ json: { problems: merged ? cards.filter(card => card.id !== '3') : cards } })
   })
   await page.route('**/api/datasets/7/problems/merge', route => { writes++; merged = true; return route.fulfill({ json: { ok: true } }) })
-  await page.getByRole('button', { name: 'AI 整理', exact: true }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   const dialog = page.getByRole('dialog', { name: 'AI 整理' })
   await dialog.getByRole('button', { name: '确认类型合并' }).click()
   await expect(dialog.getByText(/合并已保存，但刷新失败/)).toBeVisible()
@@ -424,16 +431,14 @@ test('saved merge refresh failure retries reads without rerunning AI or merge', 
 test('empty comments do not prevent type analysis and one type does not prevent classification', async ({ page }) => {
   await page.route('**/api/datasets/7/problems/unassigned*', route => route.fulfill({ json: { comments: [], total: 0, page: 1 } }))
   await page.reload()
-  await page.getByText('辅助操作', { exact: true }).click()
-  await page.getByRole('button', { name: 'AI 整理', exact: true }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   let dialog = page.getByRole('dialog', { name: 'AI 整理' })
   await expect(dialog.getByText('当前页没有未归类评论，无需归类。')).toBeVisible()
   await expect(dialog.getByRole('button', { name: '确认类型合并' })).toBeEnabled()
   await page.route('**/api/datasets/7/problems', route => route.fulfill({ json: { problems: [cards[0]] } }))
   await page.route('**/api/datasets/7/problems/unassigned*', route => route.fulfill({ json: { comments, total: 2, page: 1 } }))
   await page.reload()
-  await page.getByText('辅助操作', { exact: true }).click()
-  await page.getByRole('button', { name: 'AI 整理', exact: true }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   dialog = page.getByRole('dialog', { name: 'AI 整理' })
   await expect(dialog.getByText('不足两个问题类型，无需检查合并。')).toBeVisible()
   await expect(dialog.getByText('物流很慢')).toBeVisible()
@@ -459,22 +464,22 @@ test('automatic workflow shares progress and controls across pages', async ({ pa
     return route.fulfill({ json: { id: job.id, ok: true } })
   })
   await page.reload()
-  await page.getByRole('button', { name: '一键自动分析', exact: true }).click()
+  await (await aiAction(page, '一键自动分析')).click()
   const confirmation = page.getByRole('dialog', { name: '启动一键 AI 自动分析' })
   await expect(confirmation).toBeVisible()
   await confirmation.getByRole('button', { name: '取消', exact: true }).click()
   expect(actions).toEqual([])
-  await page.getByRole('button', { name: '一键自动分析', exact: true }).click()
+  await (await aiAction(page, '一键自动分析')).click()
   await page.keyboard.press('Escape')
   await expect(confirmation).toHaveCount(0)
   expect(actions).toEqual([])
-  await page.getByRole('button', { name: '一键自动分析', exact: true }).click()
+  await (await aiAction(page, '一键自动分析')).click()
   await confirmation.getByRole('button', { name: '确认启动' }).click()
   await expect(page.getByText('任务 #91 · 运行中', { exact: false })).toBeVisible()
   await expect(page.getByRole('progressbar', { name: '自动流程进度' })).toHaveAttribute('aria-valuenow', '60')
   await expect(page.getByRole('button', { name: '创建问题', exact: true })).toBeDisabled()
-  await page.getByText('辅助操作', { exact: true }).click()
-  await expect(page.getByRole('button', { name: 'AI 整理' })).toBeDisabled()
+  await expect((await aiAction(page, 'AI 整理'))).toBeDisabled()
+  await page.getByRole('button', { name: 'AI', exact: true }).press('Escape')
   await page.getByRole('button', { name: '暂停整个流程' }).click()
   await expect(page.getByRole('button', { name: '继续自动流程' })).toBeVisible()
   await page.goto('/analysis?dataset=7')
@@ -492,6 +497,7 @@ test('automatic workflow shares progress and controls across pages', async ({ pa
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
   job.status = 'completed'; job.stage = 'done'; job.processed = 2; job.assigned = 2; job.reportId = 51
   await expect(page.getByRole('link', { name: '查看自动报告' })).toBeVisible({ timeout: 10000 })
+  await expect(page.getByRole('link', { name: '查看归类评估' })).toHaveAttribute('href', '/problems?dataset=7&tab=quality')
   await page.route('**/api/datasets/7/reports', (route) => route.fulfill({ json: { reports: [{ id: '51', datasetId: '7', datasetName: '测试评论集', content: '自动分析报告已保存。\n[评论 #10](/comments?dataset=7&comment=10)', createdAt: new Date().toISOString() }] } }))
   await page.route('**/api/datasets/7/problem-reports', (route) => route.fulfill({ json: { reports: [] } }))
   await page.getByRole('link', { name: '查看自动报告' }).click()
@@ -500,10 +506,13 @@ test('automatic workflow shares progress and controls across pages', async ({ pa
   expect(actions).toEqual(['workflows', 'pause', 'resume', 'stop', 'retry'])
 })
 
-test('praise tab works at a narrow viewport', async ({ page }) => {
+test('praise cards are hidden while their comments remain browsable on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('button', { name: '好评', exact: true }).first().click()
-  await expect(page.getByRole('region', { name: '问题卡片列表' }).getByText('好评')).toBeVisible()
+  await expect(page.getByRole('region', { name: '问题卡片列表' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '好评', exact: true })).toHaveCount(0)
+  await page.route('**/api/datasets/7/comments?*', route => route.fulfill({ json: { comments: [{ id: '11', content: '体验很好', author: 'B', platform: 'CSV', timestamp: '2026-12-02T08:00:00Z', sentiment: 'pos', topics: [], keywords: [] }], total: 1, page: 1 } }))
+  await page.goto('/data?dataset=7&tab=comments')
+  await expect(page.getByText('体验很好', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
 })
 
@@ -516,7 +525,7 @@ test('analysis can be stopped and retried', async ({ page }) => {
     const results = [{ commentId: '10', kind: 'problem', problemId: '1', reason: '物流' }, { commentId: '11', kind: 'praise', reason: '好评' }]
     await route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ choices: [{ delta: { content: JSON.stringify(results) } }] })}\n\ndata: [DONE]\n\n` })
   })
-  await page.getByRole('button', { name: 'AI 整理' }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   await expect(page.getByRole('progressbar', { name: '评论分析进度' })).toBeVisible()
   await page.getByRole('button', { name: '停止分析' }).click()
   await expect(page.getByText(/分析已停止/)).toBeVisible()
@@ -532,13 +541,13 @@ test('malformed AI output can be retried', async ({ page }) => {
     const content = calls === 1 ? '{invalid' : JSON.stringify([{ commentId: '10', kind: 'problem', problemId: '1' }, { commentId: '11', kind: 'praise' }])
     await route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n` })
   })
-  await page.getByRole('button', { name: 'AI 整理' }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   await expect(page.getByText(/部分评论未能分析/)).toBeVisible()
   await page.getByRole('button', { name: '重试未完成项' }).click()
   await expect(page.getByRole('dialog', { name: 'AI 整理' }).getByText('体验很好')).toBeVisible()
 })
 
-test('types can be merged and comments moved to praise', async ({ page }) => {
+test('types can be merged and linked feedback remains accessible after praise retirement', async ({ page }) => {
   page.on('dialog', (dialog) => dialog.accept())
   await page.getByLabel('选择要合并的类型').selectOption('3')
   await page.getByLabel('选择保留的类型').selectOption('1')
@@ -552,11 +561,9 @@ test('types can be merged and comments moved to praise', async ({ page }) => {
   await page.getByRole('tab', { name: /未归类/ }).click()
   await page.getByRole('button', { name: /发货问题/ }).click()
   await expect(page.getByRole('tab', { name: /已关联/ })).toHaveAttribute('aria-selected', 'true')
-  await page.getByRole('button', { name: '问题', exact: true }).click()
-  await expect(page.getByRole('tab', { name: /已关联/ })).toHaveAttribute('aria-selected', 'true')
-  const moved = page.waitForRequest((request) => request.url().endsWith('/problems/2/comments') && request.method() === 'POST')
-  await page.getByRole('button', { name: '移入好评' }).click()
-  expect((await moved).postDataJSON()).toMatchObject({ commentId: '10' })
+  await expect(page.getByRole('link', { name: '查看原评论', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '移入好评', exact: true })).toHaveCount(0)
+  await expect(page.getByText('当前页归类来源', { exact: false })).toHaveCount(0)
 })
 
 test('measures batched AI analysis with controlled responses', async ({ page }, testInfo) => {
@@ -576,11 +583,10 @@ test('measures batched AI analysis with controlled responses', async ({ page }, 
     } catch (error) { failures++; throw error }
   })
   await page.reload()
-  await page.getByText('辅助操作', { exact: true }).click()
   await page.getByRole('tab', { name: /未归类/ }).click()
   await expect(page.getByText('物流反馈 0')).toBeVisible()
   const start = Date.now()
-  await page.getByRole('button', { name: 'AI 整理' }).click()
+  await (await aiAction(page, 'AI 整理')).click()
   await expect(page.getByText('分析完成，共 20 条建议。')).toBeVisible()
   console.log(`AI mock: ${Date.now() - start} ms, ${calls} batches, ${failures} failures, 100 ms simulated latency per batch`)
   expect(calls).toBe(4)
@@ -774,7 +780,7 @@ test('missing account model configuration explains disabled analysis without hid
   await page.route('**/api/datasets/7/analysis', route => route.fulfill({ json: { job: { id: '8', datasetId: '7', status: 'done', total: 2, processed: 2, failed: 0, concurrency: 6 } } }))
   await page.goto('/analysis?dataset=7')
   await expect(page.getByRole('button', { name: '仅分析情感、主题与关键词' })).toBeDisabled()
-  await expect(page.getByRole('button', { name: '一键自动分析', exact: true })).toBeDisabled()
+  await expect((await aiAction(page, '一键自动分析'))).toBeDisabled()
   await expect(page.getByText(/当前账号尚未配置 API Key/)).toBeVisible()
   await expect(page.getByRole('link', { name: '前往模型设置' })).toHaveAttribute('href', '/settings')
   await expect(page.getByText('String must contain at least 1 character(s)')).toHaveCount(0)
@@ -786,12 +792,12 @@ test('missing account model configuration explains disabled analysis without hid
   await page.getByRole('button', { name: '保存设置', exact: true }).click()
   await page.goto('/analysis?dataset=7')
   await expect(page.getByText(/AI 服务地址格式不正确/)).toBeVisible()
-  await expect(page.getByRole('button', { name: '一键自动分析', exact: true })).toBeDisabled()
+  await expect((await aiAction(page, '一键自动分析'))).toBeDisabled()
   await page.getByRole('link', { name: '前往模型设置' }).click()
   await page.getByPlaceholder('https://api.openai.com/v1').fill('https://example.com/v1')
   await page.getByRole('button', { name: '保存设置', exact: true }).click()
   await page.goto('/analysis?dataset=7')
-  await expect(page.getByRole('button', { name: '一键自动分析', exact: true })).toBeEnabled()
+  await expect((await aiAction(page, '一键自动分析'))).toBeEnabled()
   await expect(page.getByRole('button', { name: '仅分析情感、主题与关键词' })).toBeEnabled()
   await expect(page.getByRole('link', { name: '前往模型设置' })).toHaveCount(0)
 })
@@ -842,7 +848,7 @@ test('standalone analysis keeps its start, realtime progress and controls after 
   await page.goto('/analysis?dataset=7')
   await expect(page).toHaveURL(/\/problems\?dataset=7#workflow-task$/)
   const controls = page.getByRole('region', { name: '单独分析评论' })
-  await expect(page.getByRole('button', { name: '一键自动分析', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'AI', exact: true })).toHaveCount(0)
   await controls.getByRole('button', { name: '仅分析情感、主题与关键词' }).click()
   const progress = controls.getByRole('progressbar', { name: '评论分析进度' })
   await expect(progress).toHaveAttribute('aria-valuenow', '0')
@@ -865,21 +871,45 @@ test('standalone analysis keeps its start, realtime progress and controls after 
 test('quality review can label praise without changing business categories', async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { user: { ...user, id: '2', role: 'member', displayName: '售后处理专员小王' }, csrfToken: 'test' } }))
   const run = { id: '9', source: 'assist', model: 'mock', status: 'completed', createdAt: '2026-12-02T08:00:00Z' }
+  let sampled = false
+  let reviewed = false
   await page.route('**/api/datasets/7/classification-runs', route => route.fulfill({ json: { runs: [run] } }))
-  await page.route('**/api/datasets/7/classification-runs/9?*', route => route.fulfill({ json: { run, accuracy: null, metrics: {total:1,valid:1,failed:0,pending:0,sampled:1,reviewed:0,correct:0}, items: [{ id:'1',commentId:'11',content:'体验很好',kind:'uncertain',predictionTitle:'暂不归类',reviewedAt:null }], previous:{} } }))
-  await page.route('**/api/datasets/7/classification-runs/9/predictions/1', route => route.fulfill({ json:{ok:true} }))
+  await page.route('**/api/datasets/7/classification-runs/9?*', route => route.fulfill({ json: {
+    run, accuracy: reviewed ? 0 : null,
+    metrics: { total: 1, valid: 1, failed: 0, pending: 0, sampled: Number(sampled), reviewed: Number(reviewed), correct: 0 },
+    items: sampled ? [{ id: '1', commentId: '11', content: '体验很好', kind: 'uncertain', predictionTitle: '暂不归类', goldKind: 'praise', goldTitle: '好评', reviewedAt: reviewed ? run.createdAt : null, correct: reviewed ? false : null }] : [],
+    previous: {},
+  } }))
+  await page.route('**/api/datasets/7/classification-runs/9/sample', route => {
+    sampled = true
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.route('**/api/datasets/7/classification-runs/9/predictions/1', route => {
+    reviewed = true
+    return route.fulfill({ json: { ok: true } })
+  })
   const businessWrites:string[]=[]
   page.on('request', request => {if(request.method()==='POST' && request.url().includes('/problems'))businessWrites.push(request.url())})
   await page.reload()
-  await page.getByRole('link', { name: '归类评估', exact: true }).click()
-  await expect(page).toHaveURL(/quality\?dataset=7/)
+  const tabs = page.getByRole('navigation', { name: '问题处理标签' })
+  await expect(tabs.getByRole('link', { name: '问题卡片' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('region', { name: '问题卡片列表' })).toBeVisible()
+  await tabs.getByRole('link', { name: '归类评估', exact: true }).click()
+  await expect(page).toHaveURL(/\/problems\?dataset=7&tab=quality$/)
+  await expect(page.getByRole('region', { name: '问题卡片列表' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '归类质量评估' })).toBeVisible()
   await expect(page.getByRole('link', { name: '成员管理', exact: true })).toHaveCount(0)
   await expect(page.getByText('暂无评估', {exact:true})).toBeVisible()
+  await page.getByRole('button', { name: '抽取本轮最多 150 条核对样本' }).click()
   await page.getByLabel('人工标注归属').selectOption('praise')
   const saved=page.waitForRequest(request=>request.url().endsWith('/predictions/1')&&request.method()==='PATCH')
   await page.getByRole('button',{name:'确认正确归属'}).click()
   expect((await saved).postDataJSON()).toEqual({kind:'praise'})
+  await expect(page.getByText('0%', { exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('region', { name: '问题卡片列表' })).toBeVisible()
+  await page.goForward()
+  await expect(page.getByText('0%', { exact: true })).toBeVisible()
   expect(businessWrites).toEqual([])
 })
 
@@ -889,11 +919,15 @@ test('view-only employees can inspect quality results but cannot label', async (
   const run={id:'9',source:'automation',model:'mock',status:'completed',createdAt:'2026-12-02T08:00:00Z'}
   await page.route('**/api/datasets/7/classification-runs',route=>route.fulfill({json:{runs:[run]}}))
   await page.route('**/api/datasets/7/classification-runs/9?*',route=>route.fulfill({json:{run,accuracy:null,metrics:{total:1,valid:1,failed:0,pending:0,sampled:1,reviewed:0,correct:0},items:[{id:'1',commentId:'11',content:'体验很好',predictionTitle:'暂不归类',kind:'uncertain',reviewedAt:null}],previous:{}}}))
-  await page.goto('/quality?dataset=7')
-  await expect(page.getByRole('link', { name: '归类评估', exact: true })).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/quality?dataset=7&tag=a&tag=b#review')
+  await expect(page).toHaveURL(/\/problems\?dataset=7&tag=a&tag=b&tab=quality#review$/)
+  await expect(page.getByRole('navigation', { name: '问题处理标签' }).getByRole('link', { name: '归类评估' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: '移动导航' }).getByRole('link', { name: '质检', exact: true })).toHaveCount(0)
   await expect(page.getByText('当前评论集仅可查看质检结果，抽样和标注需要“处理问题”权限。')).toBeVisible()
   await expect(page.getByText('体验很好', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '确认正确归属' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '抽取本轮最多 150 条核对样本' })).toHaveCount(0)
   await expect(page.getByLabel('人工标注归属')).toBeDisabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })

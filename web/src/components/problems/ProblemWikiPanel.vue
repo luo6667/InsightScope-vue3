@@ -4,7 +4,6 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { generateWiki, getWikiForCard } from '@/api/wiki'
-import { Button } from '@/components/ui'
 import { errMsg } from '@/lib/errors'
 import { useSettingsStore } from '@/stores/settings'
 
@@ -52,7 +51,8 @@ async function generate() {
     busy.value = false
   }
 }
-defineExpose({ generate })
+const canGenerate = computed(() => props.canHandle && props.resolved && page.value === null && !busy.value && !props.disabled)
+defineExpose({ generate, canGenerate })
 </script>
 
 <template>
@@ -78,14 +78,7 @@ defineExpose({ generate })
       {{ page.generation_status === 'generating' ? '正在生成 · 查看进度' : '待审核 · 打开草稿' }}
     </RouterLink>
     <p v-else-if="error" role="alert" class="text-xs text-red-400">{{ error.message }}</p>
-    <Button
-      v-else-if="canHandle && resolved"
-      size="sm"
-      variant="outline"
-      :disabled="busy || disabled"
-      @click="generate"
-      >{{ busy ? '正在提交…' : '生成 Wiki 草稿' }}</Button
-    >
+    <p v-else-if="busy" role="status" class="text-xs text-ink-400">正在提交…</p>
     <p v-else class="text-xs text-ink-400">暂无已发布的知识页</p>
     <p v-if="generationError" role="alert" class="text-xs text-red-400">{{ generationError }}</p>
   </section>

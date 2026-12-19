@@ -799,7 +799,8 @@ defineExpose({ startAssist })
                 class="rounded-lg border border-ink-700 bg-ink-900 p-2"
               >
                 <option value="all">全部</option>
-                <option v-for="key in suggestionTypes" :key="key" :value="key">
+                <!-- @deprecated 退役好评筛选入口，保留好评建议与人工确认，待正面情感维度承接。 -->
+                <option v-for="key in suggestionTypes.filter((type) => type !== 'praise')" :key="key" :value="key">
                   {{ suggestionTypeLabel(key) }}
                 </option>
               </select>
