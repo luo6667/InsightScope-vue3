@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
-
 import type { ProblemCard, ProblemStatus } from '@/api/types'
 import { Badge, Button, Card } from '@/components/ui'
 import type { SessionUser } from '@/lib/auth'
@@ -20,9 +18,6 @@ defineEmits<{
   selectCard: [id: string]
 }>()
 
-const listPanel = ref<HTMLElement | null>(null)
-const listPanelHeight = ref(560)
-
 const statusLabel: Record<ProblemStatus, string> = {
   pending: '待研判',
   in_progress: '处理中',
@@ -30,29 +25,10 @@ const statusLabel: Record<ProblemStatus, string> = {
   ignored: '忽略',
 }
 
-function updateListPanelHeight() {
-  if (!listPanel.value) return
-  listPanelHeight.value = Math.max(
-    80,
-    Math.floor(window.innerHeight - listPanel.value.getBoundingClientRect().top - 16),
-  )
-}
-
-onMounted(() => {
-  updateListPanelHeight()
-  window.addEventListener('resize', updateListPanelHeight)
-})
-onUnmounted(() => window.removeEventListener('resize', updateListPanelHeight))
-
-defineExpose({ updateListPanelHeight })
 </script>
 
 <template>
-  <div
-    ref="listPanel"
-    class="relative min-h-0 lg:min-h-[470px]"
-    :style="{ '--problem-list-max-height': `${listPanelHeight}px` }"
-  >
+  <div class="relative min-h-0 lg:min-h-[470px]">
     <!-- @deprecated 好评维度由后续正面情感维度承接，旧切换和列表暂留。 -->
     <div v-if="false" class="mb-2 flex gap-2" role="tablist" aria-label="反馈类型">
       <Button
@@ -69,7 +45,7 @@ defineExpose({ updateListPanelHeight })
       >
     </div>
     <div
-      class="max-h-[min(65vh,560px)] space-y-2 overflow-y-auto pr-2 lg:h-[470px] lg:max-h-[var(--problem-list-max-height)]"
+      class="max-h-[min(65vh,560px)] space-y-2 overflow-y-auto pr-2 lg:absolute lg:inset-0 lg:max-h-none"
       role="region"
       aria-label="问题卡片列表"
       tabindex="0"

@@ -7,7 +7,7 @@ const createdAt = '2026-12-11T08:00:00Z'
 const oldSnapshot = {
   id: '31',
   datasetId: '7',
-  content: '# 既有处理快照\n配送问题仍在处理。',
+  content: '# 既有处理快照\n\n### 配送问题\n\n- **仍在处理**\n\n<span data-report-preview="raw">原始 HTML</span>',
   metrics: { problems: 1 },
   references: [
     {
@@ -133,7 +133,10 @@ test('processing reports open by default and keep snapshot links, generation, hi
   )
   await expect(page.getByRole('button', { name: '生成 AI 周报' })).toHaveCount(0)
   await processing.getByRole('button', { name: /1 个问题/ }).click()
-  await expect(processing.getByText(/既有处理快照/)).toBeVisible()
+  await expect(processing.getByRole('heading', { name: '既有处理快照' })).toBeVisible()
+  await expect(processing.getByRole('heading', { name: '配送问题', level: 3 })).toBeVisible()
+  await expect(processing.getByRole('listitem').getByText('仍在处理')).toBeVisible()
+  await expect(processing.locator('[data-report-preview="raw"]')).toHaveCount(0)
   await expect(processing.getByRole('link', { name: '问题卡片' })).toHaveAttribute(
     'href',
     '/problems?dataset=7&problem=4',
@@ -231,6 +234,7 @@ test('weekly streaming survives a tab switch and keeps migration, saved history,
     releaseStream()
 
     await tabs.getByRole('link', { name: 'AI 周报' }).click()
+    await expect(weekly.getByRole('heading', { name: '本周综述' })).toBeVisible()
     await expect(weekly.getByText(/配送是本周的重点反馈/)).toBeVisible()
     await expect(weekly.getByRole('button', { name: '生成 AI 周报' })).toBeEnabled()
     expect(weeklyWrites[1]).toMatchObject({ content: markdown, metrics: stats })
@@ -268,7 +272,7 @@ test('legacy report links open the weekly tab for read-only members and preserve
   const weekly = page.getByRole('region', { name: 'AI 周报', exact: true })
   await expect(page).toHaveURL(new RegExp('/reports\\?dataset=7&report=51&tag=a&tag=b#archive$'))
   await expect(tabs.getByRole('link', { name: 'AI 周报' })).toHaveAttribute('aria-current', 'page')
-  await expect(weekly.getByText(/旧周报/)).toBeVisible()
+  await expect(weekly.getByRole('heading', { name: '旧周报' })).toBeVisible()
   await expect(weekly.getByRole('link', { name: '查看评论 #10' })).toHaveAttribute(
     'href',
     '/data?tab=comments&dataset=7&comment=10',

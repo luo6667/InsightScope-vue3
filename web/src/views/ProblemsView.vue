@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onClickOutside, useResizeObserver } from '@vueuse/core'
+import { onClickOutside } from '@vueuse/core'
 import { ChevronDown, Layers3, Plus } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { LocationQueryRaw } from 'vue-router'
@@ -57,7 +57,6 @@ const aiAssistBusy = ref(false)
 const aiAssistRef = ref<InstanceType<typeof ProblemAiAssist> | null>(null)
 const showClusters = ref(false)
 const aiMenuButton = ref<HTMLButtonElement | null>(null)
-const cardListRef = ref<InstanceType<typeof ProblemCardList> | null>(null)
 const workflowSection = ref<HTMLElement | null>(null)
 const wikiPanelRef = ref<InstanceType<typeof ProblemWikiPanel> | null>(null)
 const wikiConfirmation = ref('')
@@ -186,12 +185,6 @@ function confirmWiki() {
   if (selectedId.value === id) void wikiPanelRef.value?.generate()
 }
 
-watch(
-  [datasetId, datasets, canHandle, isSynthetic, workflowActive, alertContext, error],
-  () => cardListRef.value?.updateListPanelHeight(),
-  { flush: 'post' },
-)
-useResizeObserver(workflowSection, () => cardListRef.value?.updateListPanelHeight())
 watch([() => route.hash, workflowSection], ([hash, section]) => {
   if (hash === '#workflow-task') section?.scrollIntoView()
 }, { flush: 'post' })
@@ -335,7 +328,6 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
       />
       <div class="mt-4 grid gap-4 lg:grid-cols-[290px_minmax(0,1fr)]">
         <ProblemCardList
-          ref="cardListRef"
           :category="category"
           :cards="cards"
           :praise="praise"

@@ -115,7 +115,7 @@ for (const field of ['截止时间', '修复实际生效时间']) {
   })
 }
 
-test('problem list adjusts when dataset permissions arrive late', async ({ page }) => {
+test('problem list keeps the detail panel height when dataset permissions arrive late', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   let release = () => {}
   const pending = new Promise<void>(resolve => { release = resolve })
@@ -123,6 +123,11 @@ test('problem list adjusts when dataset permissions arrive late', async ({ page 
     await pending
     await route.fallback()
   })
+  await page.route('**/api/datasets/7/problems', route => route.fulfill({
+    json: { problems: [cards[0], ...Array.from({ length: 8 }, (_, index) => ({
+      ...cards[0], id: String(index + 10), title: `问题类型 ${index + 1}`,
+    }))] },
+  }))
   await page.reload()
   const list = page.getByRole('region', { name: '问题卡片列表' })
   await expect(list).toBeVisible()
@@ -133,9 +138,15 @@ test('problem list adjusts when dataset permissions arrive late', async ({ page 
   release()
   await expect(toolbar).toBeVisible()
   await expect.poll(() => list.evaluate(element => {
-    const top = element.parentElement!.getBoundingClientRect().top
-    return element.clientHeight - Math.min(470, Math.floor(innerHeight - top - 16))
+    const detailColumn = element.parentElement!.nextElementSibling!
+    return Math.abs(element.getBoundingClientRect().height - detailColumn.getBoundingClientRect().height)
   })).toBe(0)
+  expect(await list.evaluate(element => element.clientHeight)).toBeGreaterThanOrEqual(470)
+  expect(await list.evaluate(element => element.scrollHeight)).toBeGreaterThan(
+    await list.evaluate(element => element.clientHeight),
+  )
+  await list.getByRole('button', { name: /问题类型 8/ }).scrollIntoViewIfNeeded()
+  expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
 })
 
 test('AI dialog restores scrolling when the active dataset disappears', async ({ page }) => {

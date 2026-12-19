@@ -24,6 +24,7 @@
     "echarts-wordcloud": "^2.1.0",
     "element-plus": "^2.14.6",
     "lucide-vue-next": "^0.577.0",
+    "markdown-it": "^15.1.1",
     "motion-v": "^2.4.4",
     "pinia": "^4.0.3",
     "pinia-plugin-persistedstate": "^4.7.1",

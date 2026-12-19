@@ -14,6 +14,7 @@ import {
 } from '@/api/api'
 import type { DatasetReport, ProblemReport } from '@/api/types'
 import DatasetPicker from '@/components/DatasetPicker.vue'
+import ReportMarkdown from '@/components/ReportMarkdown.vue'
 import { Button, Card, CardHeader, EmptyState, PageHeader } from '@/components/ui'
 import { useCurrentDataset } from '@/composables/useCurrentDataset'
 import { useDatasets, useDatasetStats } from '@/composables/useData'
@@ -361,9 +362,7 @@ const historyTitle = computed(() => {
             <FileDown :size="14" />导出 Markdown
           </Button>
         </div>
-        <div class="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-ink-200">
-          {{ activeProblemReport.content }}
-        </div>
+        <ReportMarkdown :content="activeProblemReport.content" />
         <div
           v-if="activeProblemReport.references.length"
           class="mt-4 border-t border-ink-800 pt-3 text-xs text-ink-400"
@@ -456,12 +455,10 @@ const historyTitle = computed(() => {
               <Loader2 :size="14" class="animate-spin text-accent-600 dark:text-accent-400" />
               AI 正在撰写报告…
             </div>
-            <div
+            <ReportMarkdown
               v-if="report || activeHistory"
-              class="whitespace-pre-wrap wrap-anywhere text-[13px] leading-relaxed text-ink-100"
-            >
-              {{ activeHistory ? activeHistory.content : report }}
-            </div>
+              :content="activeHistory ? activeHistory.content : report"
+            />
             <nav v-if="reportReferences.length" aria-label="报告原文依据" class="mt-4 flex flex-wrap gap-3 border-t border-ink-800 pt-3 text-xs">
               <RouterLink v-for="id in reportReferences" :key="id" :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: id } }" class="text-accent-500 underline">查看评论 #{{ id }}</RouterLink>
             </nav>
