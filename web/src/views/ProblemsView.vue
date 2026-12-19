@@ -11,6 +11,7 @@ import DatasetPicker from '@/components/DatasetPicker.vue'
 import ProblemAiAssist from '@/components/problems/ProblemAiAssist.vue'
 import ProblemAlertCard from '@/components/problems/ProblemAlertCard.vue'
 import ProblemCardList from '@/components/problems/ProblemCardList.vue'
+import ProblemClusters from '@/components/problems/ProblemClusters.vue'
 import ProblemCommentPanel from '@/components/problems/ProblemCommentPanel.vue'
 import ProblemDetailPanel from '@/components/problems/ProblemDetailPanel.vue'
 import ProblemQualityPanel from '@/components/problems/ProblemQualityPanel.vue'
@@ -54,6 +55,8 @@ const workflow = ref<InstanceType<typeof WorkflowPanel> | null>(null)
 const problemDetail = ref<InstanceType<typeof ProblemDetailPanel> | null>(null)
 const aiAssistBusy = ref(false)
 const aiAssistRef = ref<InstanceType<typeof ProblemAiAssist> | null>(null)
+const showClusters = ref(false)
+const aiMenuButton = ref<HTMLButtonElement | null>(null)
 const cardListRef = ref<InstanceType<typeof ProblemCardList> | null>(null)
 const workflowSection = ref<HTMLElement | null>(null)
 const wikiPanelRef = ref<InstanceType<typeof ProblemWikiPanel> | null>(null)
@@ -124,6 +127,13 @@ const aiActions = computed(() => [
     run: () => aiAssistRef.value?.startAssist(),
   },
   {
+    label: '语义聚类与工单',
+    description: '按语义分组待归类负面评论，确认后生成工单。',
+    embedding: true,
+    disabled: interactionBusy.value || aiAssistBusy.value || workflowActive.value,
+    run: () => { showClusters.value = true },
+  },
+  {
     label: '生成 AI 研判草稿',
     description: selectedId.value ? '依据关联评论拟写研判，核对后可追加到备注。' : '先选择有关联评论的问题卡片。',
     disabled: !problemDetail.value?.canGenerateTriage(),
@@ -137,10 +147,18 @@ const aiActions = computed(() => [
   },
 ])
 onClickOutside(aiMenu, () => { showAi.value = false })
-watch([datasetId, qualityActive], () => { showAi.value = false })
+watch([datasetId, qualityActive, canHandle], () => {
+  showAi.value = false
+  showClusters.value = false
+})
+
+function closeClusters() {
+  showClusters.value = false
+  aiMenuButton.value?.focus()
+}
 
 function runAi(action: (typeof aiActions.value)[number]) {
-  if (modelError.value || action.disabled) return
+  if ((!action.embedding && modelError.value) || action.disabled) return
   showAi.value = false
   void action.run()
 }
@@ -261,6 +279,7 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
         >
         <div v-if="canHandle" ref="aiMenu" @keydown.esc="showAi = false">
           <button
+            ref="aiMenuButton"
             type="button"
             class="flex h-8 items-center gap-1 rounded-lg border border-ink-700 px-3 text-sm text-ink-100 focus-visible:outline-2 focus-visible:outline-accent-500"
             :aria-expanded="showAi"
@@ -281,7 +300,7 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
               type="button"
               :aria-label="action.label"
               :aria-describedby="`ai-action-desc-${index}`"
-              :disabled="!!modelError || action.disabled"
+              :disabled="(!action.embedding && !!modelError) || action.disabled"
               class="w-full rounded-lg px-2.5 py-2 text-left hover:bg-ink-800 disabled:opacity-50"
               @click="runAi(action)"
             >
@@ -294,6 +313,13 @@ watch([() => route.hash, workflowSection], ([hash, section]) => {
       <section id="workflow-task" ref="workflowSection" aria-label="分析任务" class="scroll-mt-4">
         <WorkflowPanel ref="workflow" :dataset-id="datasetId" external-start />
       </section>
+      <ProblemClusters
+        v-if="canHandle && showClusters"
+        :dataset-id="datasetId"
+        :blocked="interactionBusy || aiAssistBusy || workflowActive"
+        :on-refresh="() => refreshAll(false)"
+        @close="closeClusters"
+      />
       <ProblemAiAssist
         ref="aiAssistRef"
         :dataset-id="datasetId"

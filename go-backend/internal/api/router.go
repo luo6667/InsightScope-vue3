@@ -120,6 +120,8 @@ func (s Server) Router() *gin.Engine {
 	api.POST("/datasets/:id/problems/praise", s.ensurePraise)
 	api.POST("/datasets/:id/problems/merge", s.mergeProblems)
 	api.POST("/datasets/:id/problems/suggestions/confirm", s.confirmProblemSuggestions)
+	api.POST(problemClusterPreviewRoute, s.previewProblemClusters)
+	api.POST("/datasets/:id/problems/semantic-clusters/confirm", s.confirmProblemCluster)
 	api.GET("/datasets/:id/problems/unassigned", s.listUnassignedComments)
 	api.POST("/datasets/:id/classification-labels/sample", s.sampleClassification)
 	api.GET("/datasets/:id/classification-labels", s.listClassificationLabels)

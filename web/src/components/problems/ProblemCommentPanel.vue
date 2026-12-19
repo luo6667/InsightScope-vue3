@@ -197,7 +197,9 @@ defineExpose({
         </div>
         <p class="mt-1 text-xs text-ink-500">
           {{
-            comment.assignmentSource === 'automation'
+            comment.assignmentSource === 'semantic_cluster'
+              ? '语义聚类工单'
+              : comment.assignmentSource === 'automation'
               ? 'AI 自动流程归类'
               : comment.assignmentSource === 'ai'
                 ? 'AI 建议经人工确认'

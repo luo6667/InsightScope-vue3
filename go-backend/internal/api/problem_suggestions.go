@@ -23,6 +23,8 @@ type suggestionConfirmation struct {
 	Reason    string `json:"reason"`
 }
 
+var errProblemCommentAssigned = errors.New("评论已归类，请刷新后核对")
+
 func (s Server) confirmProblemSuggestions(c *gin.Context) {
 	id, ok := feedID(c)
 	if !ok {
@@ -73,7 +75,7 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 				message = err.Error()
 			} else if errors.Is(err, gorm.ErrRecordNotFound) {
 				message = "评论或问题不存在"
-			} else if err.Error() == "评论已归类，请刷新后核对" {
+			} else if errors.Is(err, errProblemCommentAssigned) {
 				message = err.Error()
 			} else if errors.As(err, &mysqlErr) && (mysqlErr.Number == 1054 || mysqlErr.Number == 1146) {
 				message = "数据库结构与当前版本不匹配，请执行数据库迁移并重启后端"
@@ -182,7 +184,7 @@ func linkSuggestion(tx *gorm.DB, datasetID string, commentID, problemID uint64, 
 	var existing data.ProblemCommentLink
 	err := tx.Where("commentId = ?", commentID).First(&existing).Error
 	if err == nil {
-		return errors.New("评论已归类，请刷新后核对")
+		return errProblemCommentAssigned
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
@@ -229,8 +231,11 @@ func linkSuggestion(tx *gorm.DB, datasetID string, commentID, problemID uint64, 
 	}
 	*committedCardID = card.ID
 	detail := "确认 AI 建议"
-	if source == "automation" {
+	switch source {
+	case "automation":
 		detail = "AI 自动流程归类"
+	case "semantic_cluster":
+		detail = "确认语义聚类工单"
 	}
 	return tx.Create(&data.ProblemEvent{ProblemID: card.ID, Kind: "assign", Detail: fmt.Sprintf("%s，关联评论 #%d", detail, commentID), ActorID: actorID}).Error
 }

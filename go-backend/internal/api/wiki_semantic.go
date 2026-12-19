@@ -63,19 +63,23 @@ func (s Server) bindWikiSemantic(c *gin.Context) (wikiSemanticInput, bool) {
 		c.JSON(400, gin.H{"error": "语义匹配参数不合法"})
 		return input, false
 	}
+	ok := s.configureEmbeddings(c, &input.Config)
+	return input, ok
+}
+
+func (s Server) configureEmbeddings(c *gin.Context, cfg *analysis.AIConfig) bool {
 	if s.WikiLocalEmbeddings {
-		input.Config = analysis.AIConfig{BaseURL: wikiLocalEmbeddingURL, Model: wikiLocalEmbeddingModel}
-		return input, true
+		*cfg = analysis.AIConfig{BaseURL: wikiLocalEmbeddingURL, Model: wikiLocalEmbeddingModel}
+		return true
 	}
-	cfg := &input.Config
 	base, err := ai.PublicBaseURL(cfg.BaseURL)
 	cfg.APIKey, cfg.Model = strings.TrimSpace(cfg.APIKey), strings.TrimSpace(cfg.Model)
 	if err != nil || cfg.APIKey == "" || len(cfg.APIKey) > 1024 || cfg.Model == "" || len(cfg.Model) > 128 {
 		c.JSON(400, gin.H{"error": "请配置支持 Embeddings 接口的 AI 服务和向量模型"})
-		return input, false
+		return false
 	}
 	cfg.BaseURL = base
-	return input, true
+	return true
 }
 
 func (s Server) searchWikiSemantically(c *gin.Context) {
@@ -151,16 +155,20 @@ func (s Server) respondWikiSemantic(c *gin.Context, base *gorm.DB, cfg analysis.
 	}
 	vectors, err := s.wikiEmbeddings(c.Request.Context(), cfg, inputs)
 	if err != nil {
-		// Leave provider response bodies and credentials out of API errors.
-		if s.WikiLocalEmbeddings {
-			c.JSON(502, gin.H{"error": "本地向量服务不可用，请确认服务已启动"})
-			return
-		}
-		c.JSON(502, gin.H{"error": "向量模型请求失败，请检查 AI 服务和向量模型配置"})
+		s.embeddingUnavailable(c)
 		return
 	}
 	matches := rankWikiMatches(rows, vectors, threshold)
 	c.JSON(200, gin.H{"matches": matches, "limited": limited})
+}
+
+func (s Server) embeddingUnavailable(c *gin.Context) {
+	// Leave provider response bodies and credentials out of API errors.
+	if s.WikiLocalEmbeddings {
+		c.JSON(502, gin.H{"error": "本地向量服务不可用，请确认服务已启动"})
+		return
+	}
+	c.JSON(502, gin.H{"error": "向量模型请求失败，请检查 AI 服务和向量模型配置"})
 }
 
 func (s Server) wikiEmbeddings(ctx context.Context, cfg analysis.AIConfig, inputs []string) ([][]float64, error) {

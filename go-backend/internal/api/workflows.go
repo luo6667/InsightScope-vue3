@@ -57,6 +57,10 @@ func (s Server) guardWorkflowMutations(c *gin.Context) {
 		return
 	}
 	path, id := c.FullPath(), c.Param("id")
+	// Computing a preview does not write anything and can take a model round trip.
+	if path == problemClusterPreviewRoute {
+		return
+	}
 	if id == "" || !strings.HasPrefix(path, "/api/datasets/:id") {
 		return
 	}

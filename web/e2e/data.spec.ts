@@ -44,7 +44,7 @@ async function mockData(page: Page, role: 'admin' | 'member', permissions: strin
       return route.fulfill({ json: { datasets: [{ ...dataset, permissions }, otherDataset] } })
     }
     if (path === '/api/datasets/7/comments/10') {
-      return route.fulfill({ json: { comment: comment('10', '旧链接定位到的评论') } })
+      return route.fulfill({ json: { comment: { ...comment('10', '旧链接定位到的评论'), topics: null, keywords: null } } })
     }
     if (path.endsWith('/comments'))
       return route.fulfill({ json: { comments: [], total: 0, page: 1 } })

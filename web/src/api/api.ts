@@ -74,9 +74,13 @@ export interface CommentsPage {
 export const listComments = (datasetId: string, params?: Record<string, unknown>) =>
   get<CommentsPage>(`/datasets/${datasetId}/comments`, params)
 export const getComment = (datasetId: string, commentId: string) =>
-  get<{ comment: CommentRow }>(`/datasets/${datasetId}/comments/${commentId}`).then(
-    (r) => r.comment,
-  )
+  get<{ comment: Omit<CommentRow, 'topics' | 'keywords'> & { topics: string[] | null; keywords: string[] | null } }>(
+    `/datasets/${datasetId}/comments/${commentId}`,
+  ).then(({ comment }) => ({
+    ...comment,
+    topics: comment.topics ?? [],
+    keywords: comment.keywords ?? [],
+  }))
 export const listProblems = (datasetId: string) =>
   get<{ problems: ProblemCard[] }>(`/datasets/${datasetId}/problems`).then((r) => r.problems)
 export const getProblemComparison = (datasetId: string, problemId: string, params: Record<string, string>) =>
