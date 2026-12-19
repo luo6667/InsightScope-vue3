@@ -264,6 +264,257 @@ test('an append member maps and previews CSV, follows the async job across tabs,
   await expect(page.getByText(/任务 #42 · succeeded · 已处理 3 \/ 3/)).toBeVisible()
 })
 
+function importJob(id: string, status: string, processedCount = 0) {
+  return {
+    id,
+    datasetId: '7',
+    status,
+    totalCount: 3,
+    processedCount,
+    addedCount: status === 'succeeded' ? processedCount : 0,
+    skippedCount: 0,
+    failedCount: 0,
+    errorMessage: '',
+  }
+}
+
+async function previewCsv(page: Page) {
+  await page.route('**/api/import-previews', (route) => route.fulfill({
+    json: {
+      preview: { id: 'preview', totalCount: 3, validCount: 3, invalidCount: 0, errors: [], samples: [] },
+    },
+  }))
+  await page.goto('/data?tab=import&dataset=7')
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'feedback.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('content\nA\nB\nC'),
+  })
+  await page.getByRole('button', { name: '预检 CSV' }).click()
+  await expect(page.getByRole('button', { name: '确认并开始导入' })).toBeEnabled()
+}
+
+test('a slow import job read neither overlaps nor replaces the selected history job', async ({ page }) => {
+  await mockData(page, 'member', ['view', 'append_import'])
+  await page.clock.install()
+  const slow = importJob('41', 'running')
+  const finished = importJob('42', 'succeeded', 3)
+  const slowRead = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let slowReads = 0
+  await page.route('**/api/datasets/7/import-jobs', (route) => route.fulfill({
+    json: { jobs: [slow, { ...finished, processedCount: 2 }] },
+  }))
+  await page.route('**/api/import-jobs/41', async (route) => {
+    if (++slowReads === 1) {
+      await route.fulfill({ json: { job: { ...slow, processedCount: 1 } } })
+      return
+    }
+    slowRead.resolve()
+    await release.promise
+    await route.fulfill({ json: { job: importJob('41', 'succeeded', 3) } })
+  })
+  await page.route('**/api/import-jobs/42', (route) => route.fulfill({ json: { job: finished } }))
+
+  await page.goto('/data?tab=import&dataset=7')
+  await page.getByRole('button', { name: '#41 running' }).click()
+  await expect(page.getByText(/任务 #41 · running · 已处理 1 \/ 3/)).toBeVisible()
+  await page.clock.runFor(1600)
+  await slowRead.promise
+  await page.clock.runFor(3100)
+  expect(slowReads).toBe(2)
+
+  await page.getByRole('button', { name: '#42 succeeded' }).click()
+  const selected = page.getByText(/任务 #42 · succeeded · 已处理 3 \/ 3/)
+  await expect(selected).toBeVisible()
+  const staleResponse = page.waitForResponse('**/api/import-jobs/41')
+  release.resolve()
+  await (await staleResponse).finished()
+  await page.clock.runFor(1600)
+  await expect(selected).toBeVisible()
+  await expect(page.getByText(/导入完成，新增/)).toHaveCount(0)
+  expect(slowReads).toBe(2)
+})
+
+test('reselecting the CSV discards a delayed create response', async ({ page }) => {
+  await mockData(page, 'member', ['view', 'append_import'])
+  await page.clock.install()
+  const posted = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let reads = 0
+  await page.route('**/api/import-jobs', async (route) => {
+    posted.resolve()
+    await release.promise
+    await route.fulfill({ json: { job: importJob('41', 'running') } })
+  })
+  await page.route('**/api/import-jobs/41', (route) => {
+    reads++
+    return route.fulfill({ json: { job: importJob('41', 'succeeded', 3) } })
+  })
+  await previewCsv(page)
+  await page.getByRole('button', { name: '确认并开始导入' }).click()
+  await posted.promise
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'other.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('content\n其他反馈'),
+  })
+  const staleResponse = page.waitForResponse('**/api/import-jobs')
+  release.resolve()
+  await (await staleResponse).finished()
+  await page.clock.runFor(1600)
+  await expect(page.getByRole('button', { name: '预检 CSV' })).toBeEnabled()
+  await expect(page.getByText(/任务 #41 ·/)).toHaveCount(0)
+  await expect(page.getByText(/导入完成，新增/)).toHaveCount(0)
+  expect(reads).toBe(0)
+})
+
+test('cancellation can be retried, polls until cancelled, and refreshes both histories', async ({ page }) => {
+  await mockData(page, 'member', ['view', 'append_import'])
+  await page.clock.install()
+  let status = 'running'
+  let cancels = 0
+  let reads = 0
+  await page.route('**/api/datasets/7/import-jobs', (route) => route.fulfill({
+    json: { jobs: [importJob('41', status)] },
+  }))
+  await page.route('**/api/datasets/7/import-batches', (route) => route.fulfill({
+    json: {
+      batches: status === 'cancelled'
+        ? [{ id: 'batch-41', fileName: '取消后的批次.csv', addedCount: 0, skippedCount: 0, failedCount: 0, createdAt: '2026-12-10T08:00:00Z' }]
+        : [],
+    },
+  }))
+  await page.route('**/api/import-jobs/41', (route) => {
+    reads++
+    return route.fulfill({ json: { job: importJob('41', status) } })
+  })
+  await page.route('**/api/import-jobs/41/cancel', (route) => {
+    if (++cancels === 1) return route.fulfill({ status: 503, json: { error: '暂时无法取消' } })
+    status = 'cancel_requested'
+    return route.fulfill({ status: 202, json: { status } })
+  })
+
+  await page.goto('/data?tab=import&dataset=7')
+  await page.getByRole('button', { name: '#41 running' }).click()
+  const cancel = page.getByRole('button', { name: '取消任务' })
+  const recoveredRead = page.waitForResponse('**/api/import-jobs/41')
+  await cancel.click()
+  await expect(page.getByText('暂时无法取消')).toBeVisible()
+  await (await recoveredRead).finished()
+  const readsAfterError = reads
+  await page.clock.runFor(1600)
+  await expect.poll(() => reads).toBeGreaterThan(readsAfterError)
+  await cancel.click()
+  await expect(page.getByText(/任务 #41 · cancel_requested/)).toBeVisible()
+
+  await page.getByRole('button', { name: '导入记录' }).click()
+  const history = page.getByRole('dialog', { name: '导入记录' })
+  await expect(history.getByText('暂无导入批次记录。')).toBeVisible()
+  status = 'cancelled'
+  await page.clock.runFor(1600)
+  await expect(history.getByText('取消后的批次.csv')).toBeVisible()
+  await history.getByRole('button', { name: '关闭' }).click()
+  await expect(page.getByText(/任务 #41 · cancelled/)).toBeVisible()
+  await expect(page.getByRole('button', { name: '#41 cancelled' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '重试', exact: true })).toBeEnabled()
+  const readsAtTerminal = reads
+  await page.clock.runFor(3100)
+  expect(reads).toBe(readsAtTerminal)
+})
+
+test('retrying the same import job ignores the previous attempt and resumes progress', async ({ page }) => {
+  await mockData(page, 'member', ['view', 'append_import'])
+  await page.clock.install()
+  const failed = importJob('41', 'failed')
+  const firstRead = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let retried = false
+  let finish = false
+  await page.route('**/api/datasets/7/import-jobs', (route) => route.fulfill({
+    json: { jobs: [finish ? importJob('41', 'succeeded', 3) : failed] },
+  }))
+  await page.route('**/api/import-jobs/41', async (route) => {
+    if (!retried) {
+      firstRead.resolve()
+      await release.promise
+      await route.fulfill({ json: { job: failed } })
+      return
+    }
+    await route.fulfill({ json: { job: finish ? importJob('41', 'succeeded', 3) : importJob('41', 'running', 1) } })
+  })
+  await page.route('**/api/import-jobs/41/retry', (route) => {
+    retried = true
+    return route.fulfill({ status: 202, json: { ok: true } })
+  })
+
+  await page.goto('/data?tab=import&dataset=7')
+  await page.getByRole('button', { name: '#41 failed' }).click()
+  await firstRead.promise
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  const running = page.getByText(/任务 #41 · running · 已处理 1 \/ 3/)
+  await expect(running).toBeVisible()
+  const staleResponse = page.waitForResponse('**/api/import-jobs/41')
+  release.resolve()
+  await (await staleResponse).finished()
+  await page.clock.runFor(100)
+  await expect(running).toBeVisible()
+  finish = true
+  await page.clock.runFor(1600)
+  await expect(page.getByText(/任务 #41 · succeeded · 已处理 3 \/ 3/)).toBeVisible()
+  await expect(page.getByText('导入完成，新增 3 条', { exact: true })).toHaveCount(1)
+})
+
+test('an immediately successful import refreshes datasets and announces completion once', async ({ page }) => {
+  const permissions = ['view', 'append_import']
+  await mockData(page, 'member', permissions)
+  await page.clock.install()
+  const finished = importJob('41', 'succeeded', 3)
+  let created = false
+  let jobReads = 0
+  await page.route('**/api/datasets', (route) => route.fulfill({
+    json: {
+      datasets: [{
+        ...dataset,
+        permissions,
+        commentCount: dataset.commentCount + (created ? finished.addedCount : 0),
+      }, otherDataset],
+    },
+  }))
+  await page.route('**/api/datasets/7/import-jobs', (route) => route.fulfill({
+    json: { jobs: [created ? finished : importJob('41', 'running')] },
+  }))
+  await page.route('**/api/import-jobs', (route) => {
+    created = true
+    return route.fulfill({ json: { job: importJob('41', 'pending') } })
+  })
+  await page.route('**/api/import-jobs/41', (route) => {
+    jobReads++
+    return route.fulfill({ json: { job: finished } })
+  })
+
+  await previewCsv(page)
+  await expect(page.getByRole('button', { name: '#41 running' })).toBeVisible()
+  const dataPage = page.getByRole('main')
+  await expect(dataPage.getByText('售后反馈（120 条）', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '确认并开始导入' }).click()
+  const notices = page.getByText(/导入完成，新增/)
+  await expect(notices).toHaveCount(1)
+  await expect(notices).toHaveText('导入完成，新增 3 条')
+  await expect(dataPage.getByText('售后反馈（123 条）', { exact: true })).toBeVisible()
+  await page.clock.runFor(5000)
+  await expect(notices).toHaveCount(0)
+  expect(jobReads).toBe(1)
+
+  const reopen = page.waitForResponse('**/api/import-jobs/41')
+  await page.getByRole('button', { name: '#41 succeeded' }).click()
+  await (await reopen).finished()
+  await page.clock.runFor(1600)
+  await expect(page.getByText(/任务 #41 · succeeded · 已处理 3 \/ 3/)).toBeVisible()
+  await expect(notices).toHaveCount(0)
+  expect(jobReads).toBe(2)
+})
+
 test('shows contrasting AI dimensions in comment detail and on the mobile dashboard', async ({
   page,
 }) => {

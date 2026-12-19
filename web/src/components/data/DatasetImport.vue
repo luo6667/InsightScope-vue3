@@ -15,9 +15,8 @@ import {
   MessagesSquare,
   Radio,
 } from 'lucide-vue-next'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { toast } from 'vue-sonner'
 
 import {
   createFeedDataset,
@@ -34,6 +33,7 @@ import WorkflowPanel from '@/components/WorkflowPanel.vue'
 import { useDatasets } from '@/composables/useData'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { useImportForm } from '@/composables/useImportForm'
+import { useImportJobPolling } from '@/composables/useImportJobPolling'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
 import { getCurrentUser } from '@/lib/auth'
 import { downloadCsvTemplate, splitCsvLine } from '@/lib/csv'
@@ -107,14 +107,11 @@ const submitPaste = async () => {
 
 const importedDatasets = computed(() => datasets.value?.filter((d) => d.type === 'imported' && d.permissions?.includes('append_import')) ?? [])
 type Preview = { id: string; totalCount: number; validCount: number; invalidCount: number; errors: string[]; samples: { row: number; content: string; author: string }[] }
-type ImportJob = { id: string; datasetId: string; status: string; totalCount: number; processedCount: number; addedCount: number; skippedCount: number; failedCount: number; errorMessage: string }
 const asyncFile = ref<File | null>(null)
 const asyncFileInput = ref<HTMLInputElement | null>(null)
 const asyncHeaders = ref<string[]>([])
 const asyncMapping = ref<Record<string, string>>({ content: '' })
 const asyncPreview = ref<Preview | null>(null)
-const asyncJob = ref<ImportJob | null>(null)
-const asyncHistory = ref<ImportJob[]>([])
 const selectedImportTarget = computed(() => importedDatasets.value.find((d) => d.id === props.datasetId)?.id)
 const defaultImportTarget = () => selectedImportTarget.value ?? (isAdmin ? 'new' : importedDatasets.value[0]?.id ?? '')
 const asyncTarget = ref(defaultImportTarget())
@@ -153,29 +150,26 @@ watch(asyncTarget, () => { asyncPreview.value = null })
 const asyncName = ref('')
 const asyncError = ref('')
 const asyncBusy = ref(false)
+const {
+  job: asyncJob,
+  history: asyncHistory,
+  actionPending: importActionPending,
+  start: startImportJob,
+  cancel: cancelImportJob,
+  retry: retryImportJob,
+  open: showAsyncHistory,
+  clear: clearImportJob,
+} = useImportJobPolling(asyncTarget, (error) => { asyncError.value = errMsg(error) })
 const mappingFields = [
   { key: 'content', label: '评论内容（必填）' }, { key: 'author', label: '作者' },
   { key: 'platform', label: '来源平台' }, { key: 'sentiment', label: '情感' },
   { key: 'sourceId', label: '来源 ID' }, { key: 'sourceUrl', label: '原文链接' },
   { key: 'timestamp', label: '反馈时间' },
 ]
-let importPoll: ReturnType<typeof setInterval> | null = null
-onUnmounted(() => { if (importPoll) clearInterval(importPoll) })
-watch(asyncTarget, async (id, _, onCleanup) => {
-  asyncHistory.value = []
-  if (!id || id === 'new') return
-  let current = true
-  onCleanup(() => { current = false })
-  try {
-    const { data } = await http.get<{ jobs: ImportJob[] }>(`/datasets/${id}/import-jobs`)
-    if (current) asyncHistory.value = data.jobs
-  } catch (error) {
-    if (current) asyncError.value = errMsg(error)
-  }
-}, { immediate: true })
 const selectAsyncFile = async (event: Event) => {
   const file = (event.target as HTMLInputElement).files?.[0] ?? null
-  asyncFile.value = file; asyncPreview.value = null; asyncJob.value = null; asyncError.value = ''
+  asyncFile.value = file; asyncPreview.value = null; asyncError.value = ''
+  clearImportJob()
   if (!file) return
   try {
     const start = await file.slice(0, 16384).text()
@@ -204,57 +198,23 @@ const preflightAsync = async () => {
   } catch (error) { asyncError.value = errMsg(error) }
   finally { asyncBusy.value = false }
 }
-const pollImportJob = async () => {
-  if (!asyncJob.value) return
-  try {
-    const { data } = await http.get<{ job: ImportJob }>(`/import-jobs/${asyncJob.value.id}`)
-    asyncJob.value = data.job
-    if (data.job.status === 'succeeded') invalidate.datasets()
-    if (['succeeded', 'failed', 'cancelled'].includes(data.job.status)) {
-      if (data.job.datasetId) invalidate.importBatches(data.job.datasetId)
-      if (importPoll) {
-        clearInterval(importPoll); importPoll = null
-        if (data.job.status === 'succeeded') toast.success(`导入完成，新增 ${data.job.addedCount} 条`)
-      }
-    }
-  } catch (error) { asyncError.value = errMsg(error) }
-}
 const confirmAsync = async () => {
   if (!asyncPreview.value || (asyncTarget.value === 'new' && !asyncName.value.trim())) return
-  asyncBusy.value = true; asyncError.value = ''
-  try {
-    const { data } = await http.post<{ job: ImportJob }>('/import-jobs', {
-      previewId: asyncPreview.value.id, datasetId: asyncTarget.value === 'new' ? '' : asyncTarget.value,
-      name: asyncName.value.trim(), platform: 'CSV 导入',
-    })
-    asyncJob.value = data.job
-    await pollImportJob()
-    if (asyncJob.value && !['succeeded', 'failed', 'cancelled'].includes(asyncJob.value.status)) {
-      importPoll = setInterval(() => { void pollImportJob() }, 1500)
-    }
-  } catch (error) { asyncError.value = errMsg(error) }
-  finally { asyncBusy.value = false }
+  asyncError.value = ''
+  await startImportJob({
+    previewId: asyncPreview.value.id,
+    datasetId: asyncTarget.value === 'new' ? '' : asyncTarget.value,
+    name: asyncName.value.trim(),
+    platform: 'CSV 导入',
+  })
 }
-const cancelAsync = async () => {
-  if (!asyncJob.value) return
-  try { await http.post(`/import-jobs/${asyncJob.value.id}/cancel`); await pollImportJob() }
-  catch (error) { asyncError.value = errMsg(error) }
+const cancelAsync = () => {
+  asyncError.value = ''
+  return cancelImportJob()
 }
-const retryAsync = async () => {
-  if (!asyncJob.value) return
-  try {
-    await http.post(`/import-jobs/${asyncJob.value.id}/retry`)
-    await pollImportJob()
-    if (!importPoll) importPoll = setInterval(() => { void pollImportJob() }, 1500)
-  } catch (error) { asyncError.value = errMsg(error) }
-}
-const showAsyncHistory = async (item: ImportJob) => {
-  asyncJob.value = item
-  if (importPoll) { clearInterval(importPoll); importPoll = null }
-  await pollImportJob()
-  if (asyncJob.value && !['succeeded', 'failed', 'cancelled'].includes(asyncJob.value.status)) {
-    importPoll = setInterval(() => { void pollImportJob() }, 1500)
-  }
+const retryAsync = () => {
+  asyncError.value = ''
+  return retryImportJob()
 }
 // ============ URL 定时抓取（原 FeedImport） ============
 const feedName = ref('')
@@ -407,19 +367,23 @@ const closeFields = () => {
           <Select v-model="asyncMapping[field.key]"><option value="">不导入此字段</option><option v-for="header in asyncHeaders" :key="header" :value="header">{{ header }}</option></Select>
         </Field>
       </div>
-      <Button variant="outline" :disabled="asyncBusy || !asyncFile || !asyncMapping.content" @click="preflightAsync">{{ asyncBusy ? '检查中…' : '预检 CSV' }}</Button>
+      <Button variant="outline" :disabled="asyncBusy || importActionPending || !asyncFile || !asyncMapping.content" @click="preflightAsync">{{ asyncBusy ? '检查中…' : '预检 CSV' }}</Button>
       <div v-if="asyncPreview" class="rounded-lg border border-ink-800 bg-ink-950 p-4 text-xs text-ink-300">
         <div>共 {{ asyncPreview.totalCount }} 行；有效 {{ asyncPreview.validCount }}，无效 {{ asyncPreview.invalidCount }}。</div>
         <div v-for="sample in asyncPreview.samples" :key="sample.row" class="mt-2 truncate">第 {{ sample.row }} 行：{{ sample.content }}</div>
         <div v-for="message in asyncPreview.errors" :key="message" class="mt-1 text-red-400">{{ message }}</div>
-        <Button variant="primary" class="mt-4" :disabled="asyncBusy || (asyncTarget === 'new' && !asyncName.trim())" @click="confirmAsync">确认并开始导入</Button>
+        <Button variant="primary" class="mt-4" :disabled="asyncBusy || importActionPending || (asyncTarget === 'new' && !asyncName.trim())" @click="confirmAsync">确认并开始导入</Button>
       </div>
       <div v-if="asyncJob" class="rounded-lg border border-ink-800 p-4 text-xs text-ink-300">
         <div>任务 #{{ asyncJob.id }} · {{ asyncJob.status }} · 已处理 {{ asyncJob.processedCount }} / {{ asyncJob.totalCount }}</div>
         <div class="mt-2 h-2 overflow-hidden rounded bg-ink-800"><div class="h-full bg-accent-500 transition-all" :style="{ width: `${asyncJob.totalCount ? Math.round(asyncJob.processedCount / asyncJob.totalCount * 100) : 0}%` }"></div></div>
         <div class="mt-2">新增 {{ asyncJob.addedCount }} · 重复跳过 {{ asyncJob.skippedCount }} · 无效 {{ asyncJob.failedCount }}</div>
         <div v-if="asyncJob.errorMessage" class="mt-2 text-red-400">{{ asyncJob.errorMessage }}</div>
-        <div class="mt-3 flex gap-2"><Button v-if="['pending', 'running'].includes(asyncJob.status)" size="sm" variant="outline" @click="cancelAsync">取消任务</Button><Button v-if="['failed', 'cancelled'].includes(asyncJob.status)" size="sm" @click="retryAsync">重试</Button><Button size="sm" v-if="asyncJob.status === 'succeeded'" :to="`/problems?dataset=${asyncJob.datasetId}`">查看问题卡片</Button></div>
+        <div class="mt-3 flex gap-2">
+          <Button v-if="['pending', 'running'].includes(asyncJob.status)" size="sm" variant="outline" :disabled="importActionPending" @click="cancelAsync">取消任务</Button>
+          <Button v-if="['failed', 'cancelled'].includes(asyncJob.status)" size="sm" :disabled="importActionPending" @click="retryAsync">重试</Button>
+          <Button v-if="asyncJob.status === 'succeeded'" size="sm" :to="`/problems?dataset=${asyncJob.datasetId}`">查看问题卡片</Button>
+        </div>
       </div>
       <WorkflowPanel v-if="asyncJob?.status === 'succeeded' && asyncJob.datasetId" :dataset-id="asyncJob.datasetId" />
       <div v-if="asyncHistory.length" class="text-xs text-ink-400">最近导入任务：<Button size="sm" type="button" v-for="item in asyncHistory" :key="item.id" class="ml-2" @click="showAsyncHistory(item)">#{{ item.id }} {{ item.status }}</Button></div>
