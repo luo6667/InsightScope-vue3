@@ -13,19 +13,11 @@ import (
 )
 
 func commentPageInt(c *gin.Context, name string, fallback int) (int, bool) {
-	if c.Query(name) == "" {
-		return fallback, true
-	}
-	value, err := strconv.Atoi(c.Query(name))
 	max := 100
 	if name == "page" {
 		max = 1_000_000
 	}
-	if err != nil || value < 1 || value > max {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数校验失败"})
-		return 0, false
-	}
-	return value, true
+	return pageInt(c, name, fallback, 1, max)
 }
 
 func escapeLike(value string) string {

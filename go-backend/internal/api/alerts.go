@@ -119,13 +119,5 @@ func (s Server) getAlertContext(c *gin.Context) {
 }
 
 func alertPageInt(c *gin.Context, name string, fallback, min, max int) (int, bool) {
-	if c.Query(name) == "" {
-		return fallback, true
-	}
-	v, err := strconv.Atoi(c.Query(name))
-	if err != nil || v < min || v > max {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数校验失败"})
-		return 0, false
-	}
-	return v, true
+	return pageInt(c, name, fallback, min, max)
 }
