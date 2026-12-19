@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	problemClusterPreviewRoute = "/datasets/:id/problems/semantic-clusters/preview"
-	problemClusterLimit        = 100
-	problemClusterSimilarity   = 0.73
+	problemClusterPreviewRoute       = "/datasets/:id/problems/semantic-clusters/preview"
+	problemClusterLimit              = 100
+	problemClusterSimilarity         = 0.73
+	textEmbeddingV4ClusterSimilarity = 0.68
 )
 
 var errProblemClusterStale = errors.New("部分评论已归类或不再符合条件，请重新聚类")
@@ -90,7 +91,11 @@ func (s Server) previewProblemClusters(c *gin.Context) {
 			s.embeddingUnavailable(c)
 			return
 		}
-		for _, group := range groupSimilarComments(vectors, problemClusterSimilarity) {
+		threshold := problemClusterSimilarity
+		if !s.WikiLocalEmbeddings && input.Config.Model == textEmbeddingV4Model {
+			threshold = textEmbeddingV4ClusterSimilarity
+		}
+		for _, group := range groupSimilarComments(vectors, threshold) {
 			cluster := problemCluster{Title: wikiSnippet(strings.Join(strings.Fields(texts[group[0]]), " "), 80)}
 			for _, index := range group {
 				cluster.Comments = append(cluster.Comments, comments[index])

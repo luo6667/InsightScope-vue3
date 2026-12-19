@@ -22,7 +22,7 @@ if ($existing.Count -gt 0) {
 }
 
 $wikiEmbeddingsProfile = Join-Path $local 'wiki-embeddings.json'
-if (Test-Path -LiteralPath $wikiEmbeddingsProfile) {
+if ($env:WIKI_LOCAL_EMBEDDINGS -ne '0' -and (Test-Path -LiteralPath $wikiEmbeddingsProfile)) {
     $env:WIKI_LOCAL_EMBEDDINGS = '1'
     try {
         $wikiEmbeddings = Get-Content -Raw -LiteralPath $wikiEmbeddingsProfile | ConvertFrom-Json

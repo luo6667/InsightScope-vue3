@@ -24,6 +24,9 @@ import (
 const wikiSemanticLimit = 100
 const wikiLocalEmbeddingURL = "http://127.0.0.1:18765/v1"
 const wikiLocalEmbeddingModel = "BAAI/bge-small-zh-v1.5"
+const textEmbeddingV4Model = "text-embedding-v4"
+const textEmbeddingV4BatchSize = 10
+const textEmbeddingV4SearchThreshold = 0.56
 
 var wikiLocalEmbeddingClient = &http.Client{
 	Transport: &http.Transport{},
@@ -102,6 +105,8 @@ func (s Server) searchWikiSemantically(c *gin.Context) {
 	threshold := 0.35
 	if s.WikiLocalEmbeddings {
 		threshold = 0.55
+	} else if input.Config.Model == textEmbeddingV4Model {
+		threshold = textEmbeddingV4SearchThreshold
 	}
 	s.respondWikiSemantic(c, base, input.Config, wikiSnippet(query, 500), threshold)
 }
@@ -174,6 +179,29 @@ func (s Server) embeddingUnavailable(c *gin.Context) {
 func (s Server) wikiEmbeddings(ctx context.Context, cfg analysis.AIConfig, inputs []string) ([][]float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
+	if len(inputs) == 0 {
+		return nil, errors.New("embedding input is empty")
+	}
+	if s.WikiLocalEmbeddings || cfg.Model != textEmbeddingV4Model {
+		return s.requestEmbeddings(ctx, cfg, inputs)
+	}
+
+	vectors := make([][]float64, 0, len(inputs))
+	for start := 0; start < len(inputs); start += textEmbeddingV4BatchSize {
+		end := min(start+textEmbeddingV4BatchSize, len(inputs))
+		batch, err := s.requestEmbeddings(ctx, cfg, inputs[start:end])
+		if err != nil {
+			return nil, err
+		}
+		if len(vectors) > 0 && len(batch[0]) != len(vectors[0]) {
+			return nil, errors.New("embedding dimension changed between batches")
+		}
+		vectors = append(vectors, batch...)
+	}
+	return vectors, nil
+}
+
+func (s Server) requestEmbeddings(ctx context.Context, cfg analysis.AIConfig, inputs []string) ([][]float64, error) {
 	payload, err := json.Marshal(map[string]any{"model": cfg.Model, "input": inputs, "encoding_format": "float"})
 	if err != nil {
 		return nil, err
