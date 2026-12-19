@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query'
-import { computed, ref } from 'vue'
+import { useMutation, useQuery } from '@tanstack/vue-query'
+import { computed, ref, watch } from 'vue'
 
 import {
   addWikiLink,
   getWikiBySlug,
+  matchWikiRecurrence,
   removeWikiLink,
   suggestWikiLinks,
   type WikiLink,
@@ -12,12 +13,35 @@ import {
 } from '@/api/wiki'
 import { Button, Card, Input } from '@/components/ui'
 import { errMsg } from '@/lib/errors'
+import { useSettingsStore } from '@/stores/settings'
 
 const props = defineProps<{ pageId: string; links: WikiLink[]; editable: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const targetSlug = ref('')
 const writing = ref(false)
 const actionError = ref('')
+const settings = useSettingsStore()
+const recurrence = useMutation({
+  mutationFn: () =>
+    matchWikiRecurrence(props.pageId, {
+      apiKey: settings.apiKey,
+      baseUrl: settings.baseUrl,
+      model: settings.embeddingModel,
+    }),
+})
+const { data: recurrenceResults, isPending: recurrencePending, error: recurrenceError } = recurrence
+const recurrenceMatches = computed(() =>
+  recurrenceResults.value?.matches.filter(
+    (match) =>
+      !props.links.some(
+        (link) => link.to_page_id === match.id && link.link_type === 'recurrence_of',
+      ),
+  ),
+)
+watch(
+  () => props.pageId,
+  () => recurrence.reset(),
+)
 const { data, refetch, error } = useQuery({
   queryKey: computed(() => ['wiki-suggestions', props.pageId]),
   queryFn: () => suggestWikiLinks(props.pageId),
@@ -75,6 +99,51 @@ function addManual() {
       </li>
     </ul>
     <template v-if="editable">
+      <div class="space-y-2 border-t border-ink-700/60 pt-3">
+        <Button
+          v-if="settings.apiKey.trim() && settings.embeddingModel.trim()"
+          size="sm"
+          variant="outline"
+          :disabled="recurrencePending"
+          @click="recurrence.mutate()"
+          >{{ recurrencePending ? '匹配中…' : '匹配疑似复发' }}</Button
+        >
+        <RouterLink v-else to="/settings" class="text-xs text-accent-500 underline"
+          >配置复发匹配的向量模型</RouterLink
+        >
+        <p v-if="recurrenceError" role="alert" class="text-sm text-red-400">
+          {{ recurrenceError.message }}
+        </p>
+        <p v-if="recurrenceResults?.limited" class="text-xs text-ink-400">
+          本次匹配最近更新的 100 个候选知识页。
+        </p>
+        <p v-if="recurrenceMatches?.length === 0" class="text-sm text-ink-400">
+          暂无待确认的复发匹配
+        </p>
+        <div
+          v-for="match in recurrenceMatches"
+          :key="match.id"
+          class="flex items-center justify-between gap-2 text-sm"
+        >
+          <RouterLink
+            :to="{ name: 'wiki-detail', params: { slug: match.slug } }"
+            class="break-words text-accent-500 underline"
+          >
+            {{ match.title }}
+          </RouterLink>
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="writing"
+            @click="
+              change(() =>
+                addWikiLink(pageId, { to_page_id: match.id, link_type: 'recurrence_of' }),
+              )
+            "
+            >确认复发关联</Button
+          >
+        </div>
+      </div>
       <div v-if="data?.links.length" class="space-y-2 border-t border-ink-700/60 pt-3">
         <h3 class="text-sm text-ink-300">建议关联</h3>
         <div

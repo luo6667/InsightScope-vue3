@@ -16,15 +16,16 @@ import { toast } from 'vue-sonner'
 import { Button, Card, CardHeader, Field, Input, PageHeader } from '@/components/ui'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { aiSettingsSchema, fieldErrors } from '@/lib/validation'
-import { type AiConfig, useSettingsStore } from '@/stores/settings'
+import { useSettingsStore } from '@/stores/settings'
 
 const settings = useSettingsStore()
 const demoMode = useDemoMode()
-const draft = reactive<AiConfig>({
+const draft = reactive({
   baseUrl: settings.baseUrl,
   apiKey: settings.apiKey,
   model: settings.model,
   temperature: settings.temperature,
+  embeddingModel: settings.embeddingModel,
 })
 
 // zod 字段级校验（语义与原手写 ASCII 检查一致，并覆盖长度/范围）
@@ -42,8 +43,15 @@ const save = () => {
   const { apiKey, baseUrl, model, temperature } = result.data
   // key 去掉所有空白（sk- 格式），其余字段已由 schema trim / 范围校验
   const cleanKey = apiKey.replace(/\s+/g, '')
-  settings.update({ ...draft, apiKey: cleanKey, baseUrl, model, temperature })
-  Object.assign(draft, { apiKey: cleanKey, baseUrl, model, temperature })
+  const saved = {
+    apiKey: cleanKey,
+    baseUrl,
+    model,
+    temperature,
+    embeddingModel: draft.embeddingModel.trim(),
+  }
+  settings.update(saved)
+  Object.assign(draft, saved)
   toast.success('AI 服务设置已保存')
 }
 
@@ -126,6 +134,12 @@ const setTemperature = (v: string | number | undefined) => {
             />
           </Field>
         </div>
+        <Field
+          label="向量模型"
+          hint="用于 Wiki 语义搜索与复发匹配，填写当前 AI 服务支持的 Embeddings 模型 ID。"
+        >
+          <Input v-model="draft.embeddingModel" maxlength="128" placeholder="选填" />
+        </Field>
         <div class="flex items-center gap-3 pt-1">
           <Button variant="primary" :disabled="keyInvalid || urlInvalid" @click="save">
             保存设置
@@ -133,6 +147,5 @@ const setTemperature = (v: string | number | undefined) => {
         </div>
       </div>
     </Card>
-
   </div>
 </template>

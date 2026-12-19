@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query'
+import { useMutation, useQuery } from '@tanstack/vue-query'
 import { BookOpen } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { listWiki, wikiStatusLabels } from '@/api/wiki'
+import { listWiki, searchWikiSemantically, wikiStatusLabels } from '@/api/wiki'
 import {
   Badge,
   Button,
@@ -15,9 +15,11 @@ import {
   Select,
   Skeleton,
 } from '@/components/ui'
+import { useSettingsStore } from '@/stores/settings'
 
 const route = useRoute()
 const router = useRouter()
+const settings = useSettingsStore()
 const queryText = (key: string) => (typeof route.query[key] === 'string' ? route.query[key] : '')
 const filters = computed(() => ({
   status: queryText('status') || 'published',
@@ -29,9 +31,21 @@ const filters = computed(() => ({
 const keyword = ref('')
 const tag = ref('')
 const module = ref('')
+const embeddingReady = computed(() => !!(settings.apiKey.trim() && settings.embeddingModel.trim()))
+const semantic = useMutation({
+  mutationFn: () =>
+    searchWikiSemantically(keyword.value.trim(), tag.value.trim(), module.value.trim(), {
+      apiKey: settings.apiKey,
+      baseUrl: settings.baseUrl,
+      model: settings.embeddingModel,
+    }),
+})
+const { data: semanticResults, isPending: semanticPending, error: semanticError } = semantic
+watch([keyword, tag, module], () => semantic.reset())
 watch(
   filters,
   (value) => {
+    semantic.reset()
     keyword.value = value.keyword || ''
     tag.value = value.tag || ''
     module.value = value.module || ''
@@ -44,6 +58,7 @@ const { data, isPending, error } = useQuery({
 })
 
 function search() {
+  semantic.reset()
   void router.push({
     query: {
       status: filters.value.status,
@@ -95,10 +110,48 @@ function changeStatus(event: Event) {
             </option>
           </Select></label
         >
-        <Button type="submit">搜索</Button>
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit">搜索</Button>
+          <Button
+            v-if="filters.status === 'published' && embeddingReady"
+            type="button"
+            variant="outline"
+            :disabled="!keyword.trim() || semanticPending"
+            @click="semantic.mutate()"
+            >语义搜索</Button
+          >
+        </div>
       </form>
+      <RouterLink
+        v-if="filters.status === 'published' && !embeddingReady"
+        to="/settings"
+        class="mt-2 inline-block text-xs text-accent-500 underline"
+        >配置语义搜索的向量模型</RouterLink
+      >
     </Card>
-    <Skeleton v-if="isPending" class="h-36 w-full rounded-xl" />
+    <Skeleton v-if="semanticPending" class="h-36 w-full rounded-xl" />
+    <Card v-else-if="semanticResults" class="space-y-3 p-4">
+      <h2 class="font-medium text-ink-100">语义搜索结果</h2>
+      <p v-if="semanticResults.limited" class="text-xs text-ink-400">
+        本次匹配最近更新的 100 个候选知识页，可按标签或模块缩小范围。
+      </p>
+      <p v-if="!semanticResults.matches.length" class="text-sm text-ink-400">没有相近的知识页</p>
+      <ul v-else class="space-y-3">
+        <li v-for="match in semanticResults.matches" :key="match.id">
+          <RouterLink
+            :to="{ name: 'wiki-detail', params: { slug: match.slug } }"
+            class="text-accent-500 underline"
+          >
+            {{ match.title }}
+          </RouterLink>
+          <p v-if="match.symptoms" class="break-words text-sm text-ink-400">{{ match.symptoms }}</p>
+        </li>
+      </ul>
+    </Card>
+    <p v-else-if="semanticError" role="alert" class="text-sm text-red-400">
+      {{ semanticError.message }}
+    </p>
+    <Skeleton v-else-if="isPending" class="h-36 w-full rounded-xl" />
     <p v-else-if="error" role="alert" class="text-sm text-red-400">{{ error.message }}</p>
     <EmptyState
       v-else-if="!data?.pages.length"

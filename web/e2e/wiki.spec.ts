@@ -47,6 +47,7 @@ async function fixture(page: Page, initial: 'pending' | 'resolved' = 'pending', 
         baseUrl: 'https://example.com/v1',
         apiKey: 'test-key',
         model: 'mock',
+        embeddingModel: 'wiki-embedding',
         temperature: 0.2,
       }),
     ),
@@ -133,10 +134,31 @@ async function fixture(page: Page, initial: 'pending' | 'resolved' = 'pending', 
     }
     if (path === '/api/wiki/pages/21/suggest-links')
       return send({ links: links.length ? [] : [other] })
+    if (path === '/api/wiki/search') {
+      expect(route.request().postDataJSON()).toMatchObject({
+        query: '刚打开登录就退出',
+        config: { model: 'wiki-embedding' },
+      })
+      return send({
+        limited: false,
+        matches: [
+          { id: '21', slug: 'card-11', title: wiki?.title, symptoms: wiki?.symptoms, score: 0.95 },
+        ],
+      })
+    }
+    if (path === '/api/wiki/pages/21/match-recurrence') {
+      expect(route.request().postDataJSON().config.model).toBe('wiki-embedding')
+      return send({
+        limited: false,
+        matches: [{ id: '22', slug: other.slug, title: other.title, symptoms: '', score: 0.91 }],
+      })
+    }
     if (path === '/api/wiki/pages/21/links') {
-      expect(route.request().postDataJSON().to_page_id).toBe('22')
-      links = [other]
-      return send({ link: other })
+      const input = route.request().postDataJSON()
+      expect(input.to_page_id).toBe('22')
+      const link = { ...other, link_type: input.link_type }
+      links = [link]
+      return send({ link })
     }
     if (path === '/api/wiki/pages') {
       const status = url.searchParams.get('status') ?? 'published'
@@ -193,6 +215,27 @@ async function fixture(page: Page, initial: 'pending' | 'resolved' = 'pending', 
     },
   }
 }
+
+test('semantic Wiki search and explicit recurrence confirmation on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 })
+  await fixture(page)
+  await closeProblem(page)
+  await page.getByRole('button', { name: '生成草稿', exact: true }).click()
+  await expect(page.getByLabel('症状', { exact: true })).toHaveValue('用户反馈进入登录页后闪退')
+  await page.getByRole('button', { name: '发布知识页' }).click()
+  await page.getByRole('link', { name: '返回知识 Wiki' }).click()
+  await page.getByLabel('搜索 Wiki').fill('刚打开登录就退出')
+  await page.getByRole('button', { name: '语义搜索', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '语义搜索结果' })).toBeVisible()
+  await page.getByRole('link', { name: title, exact: true }).click()
+  await page.getByRole('button', { name: '匹配疑似复发' }).click()
+  await expect(page.getByRole('button', { name: '确认复发关联' })).toBeVisible()
+  await expect(page.getByText('复发关联', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '确认复发关联' }).click()
+  await expect(page.getByText('复发关联', { exact: true })).toBeVisible()
+  await expect(page.getByText(/疑似复发 · 已记录 10 条反馈/)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
 
 async function closeProblem(page: Page) {
   await page.goto('/problems?dataset=7&problem=11')

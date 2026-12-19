@@ -18,6 +18,7 @@ func (s Server) registerWiki(api *gin.RouterGroup) {
 	group := api.Group("/wiki")
 	group.POST("/generate", s.generateWiki)
 	group.GET("/pages", s.listWiki)
+	group.POST("/search", s.searchWikiSemantically)
 	group.GET("/pages/:key", s.readWiki)
 	group.GET("/pages/id/:id", s.readWiki)
 	group.GET("/pages/by-card/:problemId", s.wikiForCard)
@@ -26,6 +27,7 @@ func (s Server) registerWiki(api *gin.RouterGroup) {
 	group.POST("/pages/:id/publish", s.changeWikiStatus(wiki.Published))
 	group.POST("/pages/:id/archive", s.changeWikiStatus(wiki.Archived))
 	group.GET("/pages/:key/suggest-links", s.suggestWikiLinks)
+	group.POST("/pages/:id/match-recurrence", s.matchWikiRecurrence)
 	group.POST("/pages/:id/links", s.addWikiLink)
 	group.DELETE("/links/:id", s.deleteWikiLink)
 }

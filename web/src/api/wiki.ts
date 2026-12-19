@@ -57,6 +57,21 @@ export interface WikiDetail {
   canManage: boolean
 }
 
+interface WikiSemanticMatch {
+  id: string
+  title: string
+  slug: string
+  symptoms: string
+  score: number
+}
+
+interface WikiSemanticResult {
+  matches: WikiSemanticMatch[]
+  limited: boolean
+}
+
+type WikiEmbeddingConfig = Pick<AiConfig, 'baseUrl' | 'apiKey' | 'model'>
+
 interface WikiList {
   pages: WikiPage[]
   total: number
@@ -85,6 +100,16 @@ export function wikiSource(page: WikiPage) {
 }
 
 export const listWiki = (filters: Record<string, unknown>) => get<WikiList>('/wiki/pages', filters)
+export const searchWikiSemantically = (
+  query: string,
+  tag: string,
+  module: string,
+  config: WikiEmbeddingConfig,
+) => post<WikiSemanticResult>('/wiki/search', { query, tag, module, config })
+export const matchWikiRecurrence = (id: string, config: WikiEmbeddingConfig) =>
+  post<WikiSemanticResult>('/wiki/pages/' + encodeURIComponent(id) + '/match-recurrence', {
+    config,
+  })
 export const getWikiBySlug = (slug: string) =>
   get<WikiDetail>('/wiki/pages/' + encodeURIComponent(slug))
 export const getWikiById = (id: string) =>
