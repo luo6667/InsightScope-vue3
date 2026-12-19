@@ -100,24 +100,6 @@ func (s Server) listProblems(c *gin.Context) {
 	c.JSON(200, gin.H{"problems": items})
 }
 
-var errProblemTypeLimit = errors.New("问题类型已达 10 个，请先合并已有类型")
-
-// lockProblemTypeCapacity serializes all type creation for a dataset.
-func lockProblemTypeCapacity(tx *gorm.DB, datasetID string) error {
-	var dataset data.Dataset
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", datasetID).First(&dataset).Error; err != nil {
-		return err
-	}
-	var count int64
-	if err := tx.Model(&data.ProblemCard{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL AND kind = ?", datasetID, "problem").Count(&count).Error; err != nil {
-		return err
-	}
-	if count >= 10 {
-		return errProblemTypeLimit
-	}
-	return nil
-}
-
 func (s Server) createProblem(c *gin.Context) {
 	id, ok := feedID(c)
 	if !ok {
@@ -146,7 +128,7 @@ func (s Server) createProblem(c *gin.Context) {
 	}
 	card := data.ProblemCard{DatasetID: datasetID, Kind: "problem", Title: strings.TrimSpace(body.Title), Status: "pending", Priority: body.Priority}
 	if err := s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		if err := lockProblemTypeCapacity(tx, datasetID); err != nil {
+		if err := lockProblemDataset(tx, datasetID); err != nil {
 			return err
 		}
 		if err := tx.Create(&card).Error; err != nil {
@@ -154,10 +136,6 @@ func (s Server) createProblem(c *gin.Context) {
 		}
 		return tx.Create(&data.ProblemEvent{ProblemID: card.ID, Kind: "create", Detail: "创建问题卡片", ActorID: problemActor(c)}).Error
 	}); err != nil {
-		if errors.Is(err, errProblemTypeLimit) {
-			c.JSON(409, gin.H{"error": err.Error()})
-			return
-		}
 		c.JSON(500, gin.H{"error": "服务器内部错误"})
 		return
 	}

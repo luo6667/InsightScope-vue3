@@ -71,9 +71,7 @@ func (s Server) confirmProblemSuggestions(c *gin.Context) {
 		if err != nil {
 			message := "归类失败，请刷新后重试"
 			var mysqlErr *mysqlDriver.MySQLError
-			if errors.Is(err, errProblemTypeLimit) {
-				message = err.Error()
-			} else if errors.Is(err, gorm.ErrRecordNotFound) {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				message = "评论或问题不存在"
 			} else if errors.Is(err, errProblemCommentAssigned) {
 				message = err.Error()
@@ -205,18 +203,11 @@ func linkSuggestion(tx *gorm.DB, datasetID string, commentID, problemID uint64, 
 			return err
 		}
 	} else {
-		var dataset data.Dataset
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", datasetID).First(&dataset).Error; err != nil {
-			return err
-		}
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("datasetId = ? AND mergedInto IS NULL AND kind = ? AND title = ?", datasetID, "problem", title).First(&card).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			if err := lockProblemTypeCapacity(tx, datasetID); err != nil {
-				return err
-			}
 			card = data.ProblemCard{DatasetID: datasetID, Kind: "problem", Title: title, Status: "pending", Priority: "medium"}
 			if err := tx.Create(&card).Error; err != nil {
 				return err

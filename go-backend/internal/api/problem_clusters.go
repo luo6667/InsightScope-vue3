@@ -216,8 +216,6 @@ func (s Server) confirmProblemCluster(c *gin.Context) {
 		c.JSON(200, gin.H{"problemId": strconv.FormatUint(cardID, 10)})
 	case errors.Is(err, errProblemClusterStale), errors.Is(err, errProblemCommentAssigned):
 		c.JSON(409, gin.H{"error": errProblemClusterStale.Error()})
-	case errors.Is(err, errProblemTypeLimit):
-		c.JSON(409, gin.H{"error": err.Error()})
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		c.JSON(404, gin.H{"error": "数据集或评论不存在"})
 	default:

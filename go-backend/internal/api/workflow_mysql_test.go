@@ -544,7 +544,7 @@ func TestWorkflowRetriedOlderJobIsVisibleAndSkipsManualCorrectionsMySQL(t *testi
 	}
 }
 
-func TestWorkflowCapacityRetainsProblemButStillAssignsPraiseMySQL(t *testing.T) {
+func TestWorkflowCreatesProblemBeyondTenAndAssignsPraiseMySQL(t *testing.T) {
 	db := workflowTestDB(t)
 	s, id := workflowFixture(t, db)
 	addWorkflowComments(t, db, id, "问题", "好评")
@@ -560,13 +560,14 @@ func TestWorkflowCapacityRetainsProblemButStillAssignsPraiseMySQL(t *testing.T) 
 		t.Fatal(err)
 	}
 	var items []data.WorkflowItem
-	db.Where("jobId = ?", jobID).Order("commentId").Find(&items)
-	if len(items) != 2 || items[0].Status != "unassigned" || items[1].Status != "done" || items[1].Kind != "praise" {
-		t.Fatalf("capacity=%+v", items)
+	if err := db.Where("jobId = ?", jobID).Order("commentId").Find(&items).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 || items[0].Status != "done" || items[0].Kind != "problem" || items[1].Status != "done" || items[1].Kind != "praise" {
+		t.Fatalf("classifications=%+v", items)
 	}
 	var count int64
-	db.Model(&data.ProblemCard{}).Where("datasetId = ?", id).Count(&count)
-	if count != 11 {
-		t.Fatalf("cards=%d", count)
+	if err := db.Model(&data.ProblemCard{}).Where("datasetId = ? AND kind = ?", id, "problem").Count(&count).Error; err != nil || count != 11 {
+		t.Fatalf("problem cards=%d, err=%v", count, err)
 	}
 }
