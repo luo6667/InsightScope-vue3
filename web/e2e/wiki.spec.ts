@@ -207,6 +207,11 @@ async function fixture(page: Page, initial: 'pending' | 'resolved' = 'pending', 
     return send({})
   })
   return {
+    updateWikiFields(fields: Partial<WikiFields>) {
+      if (!wiki) throw new Error('Wiki draft has not been generated')
+      Object.assign(wiki, fields)
+      wiki.content_md = markdown(wiki)
+    },
     get generates() {
       return generates
     },
@@ -342,4 +347,59 @@ test('a failed Wiki task leaves an editable draft and can be retried', async ({ 
   await expect(page.getByLabel('症状', { exact: true })).toHaveValue('用户反馈进入登录页后闪退')
   expect(state.generates).toBe(2)
   expect(state.writes).toBe(0)
+})
+
+test('saving a Wiki draft refreshes its title in the review list', async ({ page }) => {
+  await fixture(page, 'resolved')
+  await page.goto('/problems?dataset=7&problem=11')
+  await page.getByRole('button', { name: '生成 Wiki 草稿', exact: true }).click()
+
+  const back = page.getByRole('link', { name: '返回待审核列表' })
+  await back.click()
+  const previousTitle = page.getByRole('heading', { name: title, exact: true })
+  await expect(previousTitle).toBeVisible()
+  await page.getByRole('link', { name: `审核 Wiki：${title}`, exact: true }).click()
+
+  const newTitle = '登录故障排查草稿'
+  const input = page.getByLabel('标题', { exact: true })
+  await expect(input).toBeEditable()
+  await input.fill(newTitle)
+  await page.getByRole('button', { name: '保存修改' }).click()
+  await expect(page.getByText('已保存', { exact: true })).toBeVisible()
+
+  await back.click()
+  await expect(page).toHaveURL(/\/wiki\?status=draft$/)
+  await expect(page.getByRole('heading', { name: newTitle, exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: `审核 Wiki：${newTitle}`, exact: true })).toBeVisible()
+  await expect(previousTitle).toHaveCount(0)
+})
+
+test('refreshing Wiki links keeps unsaved draft fields and preview', async ({ page }) => {
+  const state = await fixture(page, 'resolved')
+  await page.goto('/problems?dataset=7&problem=11')
+  await page.getByRole('button', { name: '生成 Wiki 草稿', exact: true }).click()
+
+  const titleInput = page.getByLabel('标题', { exact: true })
+  const replyInput = page.getByLabel('标准回复', { exact: true })
+  const localTitle = '本地编辑的排查标题'
+  const localReply = '请保留这条尚未保存的回复。'
+  const serverTitle = '服务器上的排查标题'
+  await expect(titleInput).toBeEditable()
+  await titleInput.fill(localTitle)
+  await replyInput.fill(localReply)
+  const preview = page.getByLabel('Wiki 实时预览')
+  await expect(preview.getByText(localReply, { exact: true })).toBeVisible()
+
+  state.updateWikiFields({ title: serverTitle, standard_reply: '服务器上不同的回复。' })
+  const refreshed = page.waitForResponse('**/api/wiki/pages/id/21')
+  await page.getByRole('button', { name: '添加关联', exact: true }).click()
+  expect(await (await refreshed).json()).toMatchObject({ page: { title: serverTitle } })
+  await expect(page.getByRole('link', { name: '登录状态循环失效', exact: true })).toBeVisible()
+  await expect(page.getByText('建议关联', { exact: true })).toHaveCount(0)
+
+  await expect(titleInput).toHaveValue(localTitle)
+  await expect(replyInput).toHaveValue(localReply)
+  await expect(preview.getByText(localReply, { exact: true })).toBeVisible()
+  await expect(page.getByText('有未保存修改', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '发布知识页' })).toBeDisabled()
 })

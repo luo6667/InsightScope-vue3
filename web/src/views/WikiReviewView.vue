@@ -3,13 +3,16 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { queryKeys } from '@/api/queryKeys'
 import {
   generateWiki,
   getWikiById,
+  isWikiGenerating,
   previewWiki,
   publishWiki,
   saveWiki,
   type WikiFields,
+  wikiGenerationInterval,
   type WikiPage,
   wikiSource,
 } from '@/api/wiki'
@@ -25,10 +28,9 @@ const client = useQueryClient()
 const settings = useSettingsStore()
 const pageId = computed(() => String(route.params.id))
 const { data, error, isPending, refetch } = useQuery({
-  queryKey: computed(() => ['wiki-review', pageId.value]),
+  queryKey: computed(() => queryKeys.wikiReview(pageId.value)),
   queryFn: () => getWikiById(pageId.value),
-  refetchInterval: (query) =>
-    query.state.data?.page.generation_status === 'generating' ? 2000 : false,
+  refetchInterval: (query) => wikiGenerationInterval(query.state.data?.page),
 })
 const page = computed(() => data.value?.page)
 const form = ref<WikiFields | null>(null)
@@ -59,7 +61,7 @@ const input = computed(() =>
     : null,
 )
 const dirty = computed(() => !!input.value && JSON.stringify(input.value) !== original.value)
-const generating = computed(() => page.value?.generation_status === 'generating')
+const generating = computed(() => isWikiGenerating(page.value))
 const canEdit = computed(
   () => data.value?.canManage && page.value?.status !== 'archived' && !generating.value,
 )
@@ -146,7 +148,7 @@ function save() {
     if (id !== pageId.value) return
     hydrate(saved.page)
     savedNotice.value = '已保存'
-    await client.invalidateQueries({ queryKey: ['wiki-list'] })
+    await client.invalidateQueries({ queryKey: queryKeys.wikiListAll() })
     await refetch()
   })
 }
@@ -156,7 +158,7 @@ function publish() {
   void run(async () => {
     const id = pageId.value
     const { page: published } = await publishWiki(id)
-    await client.invalidateQueries({ queryKey: ['wiki-list'] })
+    await client.invalidateQueries({ queryKey: queryKeys.wikiListAll() })
     if (id === pageId.value)
       await router.push({ name: 'wiki-detail', params: { slug: published.slug } })
   })

@@ -2,6 +2,7 @@
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
 
+import { queryKeys } from '@/api/queryKeys'
 import {
   addWikiLink,
   getWikiBySlug,
@@ -42,7 +43,7 @@ watch(
   () => recurrence.reset(),
 )
 const { data, refetch, error } = useQuery({
-  queryKey: computed(() => ['wiki-suggestions', props.pageId]),
+  queryKey: computed(() => queryKeys.wikiSuggestions(props.pageId)),
   queryFn: () => suggestWikiLinks(props.pageId),
   enabled: computed(() => props.editable),
 })

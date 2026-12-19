@@ -7,6 +7,8 @@
  * - `stats/comments` 是**具体键**，用于 useQuery（带 params 的 JSON）。
  * 键结构与 React 版逐一对应，缓存语义不变。
  */
+const wikiListPrefix = ['wiki-list'] as const
+
 export const queryKeys = {
   /** 数据集列表 */
   datasets: () => ['datasets'] as const,
@@ -37,4 +39,12 @@ export const queryKeys = {
   rules: (datasetId: string) => ['rules', datasetId] as const,
   /** 告警记录列表 */
   alerts: (datasetId: string) => ['alerts', datasetId] as const,
+
+  wikiListAll: () => wikiListPrefix,
+  wikiList: (filters: Record<string, unknown>) => [...wikiListPrefix, filters] as const,
+  wikiDetail: (slug: string) => ['wiki-detail', slug] as const,
+  wikiReview: (id: string) => ['wiki-review', id] as const,
+  wikiCard: (id: string) => ['wiki-card', id] as const,
+  wikiSuggestions: (id: string) => ['wiki-suggestions', id] as const,
+  wikiEmbeddingProvider: () => ['wiki-embedding-provider'] as const,
 }

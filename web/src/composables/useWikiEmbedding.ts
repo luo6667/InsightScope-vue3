@@ -1,13 +1,14 @@
 import { useQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
 
+import { queryKeys } from '@/api/queryKeys'
 import { getWikiEmbeddingProvider } from '@/api/wiki'
 import { useSettingsStore } from '@/stores/settings'
 
 export function useWikiEmbedding() {
   const settings = useSettingsStore()
   const { data, isPending } = useQuery({
-    queryKey: ['wiki-embedding-provider'],
+    queryKey: queryKeys.wikiEmbeddingProvider(),
     queryFn: getWikiEmbeddingProvider,
     staleTime: 30_000,
     retry: false,

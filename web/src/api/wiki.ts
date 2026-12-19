@@ -95,6 +95,14 @@ export const wikiLinkLabels: Record<WikiLink['link_type'], string> = {
 
 export const wikiRecurrenceThreshold = 10
 
+export function isWikiGenerating(page: WikiPage | null | undefined) {
+  return page?.generation_status === 'generating'
+}
+
+export function wikiGenerationInterval(page: WikiPage | null | undefined) {
+  return isWikiGenerating(page) ? 2000 : false
+}
+
 export function wikiSource(page: WikiPage) {
   return { name: 'problems', query: { dataset: page.dataset_id, problem: page.problem_card_id } }
 }

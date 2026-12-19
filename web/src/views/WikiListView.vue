@@ -4,6 +4,7 @@ import { BookOpen } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { queryKeys } from '@/api/queryKeys'
 import { listWiki, searchWikiSemantically, wikiStatusLabels } from '@/api/wiki'
 import {
   Badge,
@@ -57,7 +58,7 @@ watch(
   { immediate: true },
 )
 const { data, isPending, error } = useQuery({
-  queryKey: computed(() => ['wiki-list', filters.value]),
+  queryKey: computed(() => queryKeys.wikiList(filters.value)),
   queryFn: () => listWiki(filters.value),
 })
 

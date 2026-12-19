@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { queryKeys } from '@/api/queryKeys'
 import {
   archiveWiki,
   getWikiBySlug,
@@ -20,7 +21,7 @@ const route = useRoute()
 const client = useQueryClient()
 const slug = computed(() => String(route.params.slug))
 const { data, isPending, error, refetch } = useQuery({
-  queryKey: computed(() => ['wiki-detail', slug.value]),
+  queryKey: computed(() => queryKeys.wikiDetail(slug.value)),
   queryFn: () => getWikiBySlug(slug.value),
 })
 const confirming = ref(false)
@@ -37,7 +38,7 @@ async function archive() {
   actionError.value = ''
   try {
     await archiveWiki(id)
-    await client.invalidateQueries({ queryKey: ['wiki-list'] })
+    await client.invalidateQueries({ queryKey: queryKeys.wikiListAll() })
     await refetch()
   } catch (cause) {
     actionError.value = errMsg(cause)
