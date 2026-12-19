@@ -15,11 +15,13 @@ import { toast } from 'vue-sonner'
 
 import { Button, Card, CardHeader, Field, Input, PageHeader } from '@/components/ui'
 import { useDemoMode } from '@/composables/useDemoMode'
+import { useWikiEmbedding } from '@/composables/useWikiEmbedding'
 import { aiSettingsSchema, fieldErrors } from '@/lib/validation'
 import { useSettingsStore } from '@/stores/settings'
 
 const settings = useSettingsStore()
 const demoMode = useDemoMode()
+const { localModel, isPending: embeddingPending } = useWikiEmbedding()
 const draft = reactive({
   baseUrl: settings.baseUrl,
   apiKey: settings.apiKey,
@@ -134,7 +136,9 @@ const setTemperature = (v: string | number | undefined) => {
             />
           </Field>
         </div>
+        <p v-if="localModel" class="text-sm text-ink-300">Wiki 向量模型使用本地 {{ localModel }}</p>
         <Field
+          v-else-if="!embeddingPending"
           label="向量模型"
           hint="用于 Wiki 语义搜索与复发匹配，填写当前 AI 服务支持的 Embeddings 模型 ID。"
         >

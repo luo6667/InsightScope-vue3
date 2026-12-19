@@ -19,6 +19,7 @@ func (s Server) registerWiki(api *gin.RouterGroup) {
 	group.POST("/generate", s.generateWiki)
 	group.GET("/pages", s.listWiki)
 	group.POST("/search", s.searchWikiSemantically)
+	group.GET("/embedding-provider", s.wikiEmbeddingProvider)
 	group.GET("/pages/:key", s.readWiki)
 	group.GET("/pages/id/:id", s.readWiki)
 	group.GET("/pages/by-card/:problemId", s.wikiForCard)

@@ -15,11 +15,15 @@ import {
   Select,
   Skeleton,
 } from '@/components/ui'
-import { useSettingsStore } from '@/stores/settings'
+import { useWikiEmbedding } from '@/composables/useWikiEmbedding'
 
 const route = useRoute()
 const router = useRouter()
-const settings = useSettingsStore()
+const {
+  ready: embeddingReady,
+  isPending: embeddingPending,
+  config: embeddingConfig,
+} = useWikiEmbedding()
 const queryText = (key: string) => (typeof route.query[key] === 'string' ? route.query[key] : '')
 const filters = computed(() => ({
   status: queryText('status') || 'published',
@@ -31,14 +35,14 @@ const filters = computed(() => ({
 const keyword = ref('')
 const tag = ref('')
 const module = ref('')
-const embeddingReady = computed(() => !!(settings.apiKey.trim() && settings.embeddingModel.trim()))
 const semantic = useMutation({
   mutationFn: () =>
-    searchWikiSemantically(keyword.value.trim(), tag.value.trim(), module.value.trim(), {
-      apiKey: settings.apiKey,
-      baseUrl: settings.baseUrl,
-      model: settings.embeddingModel,
-    }),
+    searchWikiSemantically(
+      keyword.value.trim(),
+      tag.value.trim(),
+      module.value.trim(),
+      embeddingConfig(),
+    ),
 })
 const { data: semanticResults, isPending: semanticPending, error: semanticError } = semantic
 watch([keyword, tag, module], () => semantic.reset())
@@ -113,7 +117,7 @@ function changeStatus(event: Event) {
         <div class="flex flex-wrap gap-2">
           <Button type="submit">搜索</Button>
           <Button
-            v-if="filters.status === 'published' && embeddingReady"
+            v-if="filters.status === 'published' && !embeddingPending && embeddingReady"
             type="button"
             variant="outline"
             :disabled="!keyword.trim() || semanticPending"
@@ -123,7 +127,7 @@ function changeStatus(event: Event) {
         </div>
       </form>
       <RouterLink
-        v-if="filters.status === 'published' && !embeddingReady"
+        v-if="filters.status === 'published' && !embeddingPending && !embeddingReady"
         to="/settings"
         class="mt-2 inline-block text-xs text-accent-500 underline"
         >配置语义搜索的向量模型</RouterLink

@@ -22,6 +22,24 @@ import (
 )
 
 const wikiSemanticLimit = 100
+const wikiLocalEmbeddingURL = "http://127.0.0.1:18765/v1"
+const wikiLocalEmbeddingModel = "BAAI/bge-small-zh-v1.5"
+
+var wikiLocalEmbeddingClient = &http.Client{
+	Transport: &http.Transport{},
+	CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
+func (s Server) wikiEmbeddingProvider(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	model := ""
+	if s.WikiLocalEmbeddings {
+		model = wikiLocalEmbeddingModel
+	}
+	c.JSON(200, gin.H{"localModel": model})
+}
 
 type wikiSemanticInput struct {
 	Query  string            `json:"query"`
@@ -38,12 +56,16 @@ type wikiSemanticMatch struct {
 	Score    float64 `gorm:"-" json:"score"`
 }
 
-func bindWikiSemantic(c *gin.Context) (wikiSemanticInput, bool) {
+func (s Server) bindWikiSemantic(c *gin.Context) (wikiSemanticInput, bool) {
 	var input wikiSemanticInput
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
 	if c.ShouldBindJSON(&input) != nil {
 		c.JSON(400, gin.H{"error": "语义匹配参数不合法"})
 		return input, false
+	}
+	if s.WikiLocalEmbeddings {
+		input.Config = analysis.AIConfig{BaseURL: wikiLocalEmbeddingURL, Model: wikiLocalEmbeddingModel}
+		return input, true
 	}
 	cfg := &input.Config
 	base, err := ai.PublicBaseURL(cfg.BaseURL)
@@ -57,7 +79,7 @@ func bindWikiSemantic(c *gin.Context) (wikiSemanticInput, bool) {
 }
 
 func (s Server) searchWikiSemantically(c *gin.Context) {
-	input, ok := bindWikiSemantic(c)
+	input, ok := s.bindWikiSemantic(c)
 	if !ok {
 		return
 	}
@@ -73,7 +95,11 @@ func (s Server) searchWikiSemantically(c *gin.Context) {
 	if module := strings.TrimSpace(input.Module); module != "" {
 		base = base.Where("w.module = ?", module)
 	}
-	s.respondWikiSemantic(c, base, input.Config, wikiSnippet(query, 500), 0.35)
+	threshold := 0.35
+	if s.WikiLocalEmbeddings {
+		threshold = 0.55
+	}
+	s.respondWikiSemantic(c, base, input.Config, wikiSnippet(query, 500), threshold)
 }
 
 func (s Server) matchWikiRecurrence(c *gin.Context) {
@@ -85,7 +111,7 @@ func (s Server) matchWikiRecurrence(c *gin.Context) {
 	if !ok {
 		return
 	}
-	input, ok := bindWikiSemantic(c)
+	input, ok := s.bindWikiSemantic(c)
 	if !ok {
 		return
 	}
@@ -126,6 +152,10 @@ func (s Server) respondWikiSemantic(c *gin.Context, base *gorm.DB, cfg analysis.
 	vectors, err := s.wikiEmbeddings(c.Request.Context(), cfg, inputs)
 	if err != nil {
 		// Leave provider response bodies and credentials out of API errors.
+		if s.WikiLocalEmbeddings {
+			c.JSON(502, gin.H{"error": "本地向量服务不可用，请确认服务已启动"})
+			return
+		}
 		c.JSON(502, gin.H{"error": "向量模型请求失败，请检查 AI 服务和向量模型配置"})
 		return
 	}
@@ -145,10 +175,14 @@ func (s Server) wikiEmbeddings(ctx context.Context, cfg analysis.AIConfig, input
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	client := s.HTTPClient
-	if client == nil {
-		client = ai.NewPublicClient()
+	if s.WikiLocalEmbeddings {
+		client = wikiLocalEmbeddingClient
+	} else {
+		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		if client == nil {
+			client = ai.NewPublicClient()
+		}
 	}
 	response, err := client.Do(req)
 	if err != nil {

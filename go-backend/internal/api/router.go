@@ -20,26 +20,27 @@ import (
 )
 
 type Server struct {
-	DB              *gorm.DB
-	AuthEnabled     bool
-	AccessToken     string
-	HTTPClient      *http.Client
-	RealtimeHandler http.Handler
-	DisconnectUser  func(uint64)
-	RedisPing       func(context.Context) error
-	CORSOrigins     []string
-	Credentials     analysis.Credentials
-	Queue           tasks.Enqueuer
-	WorkflowQueue   tasks.WorkflowEnqueuer
-	WikiQueue       tasks.WikiEnqueuer
-	FeedQueue       tasks.FeedEnqueuer
-	ImportQueue     tasks.ImportEnqueuer
-	Events          analysis.EventPublisher
-	FeedRedis       *redis.Client
-	StatsRedis      *redis.Client
-	Alerts          *alerts.Engine
-	Simulator       *Simulator
-	RateLimitPerMin int
+	DB                  *gorm.DB
+	AuthEnabled         bool
+	AccessToken         string
+	HTTPClient          *http.Client
+	RealtimeHandler     http.Handler
+	DisconnectUser      func(uint64)
+	RedisPing           func(context.Context) error
+	CORSOrigins         []string
+	Credentials         analysis.Credentials
+	Queue               tasks.Enqueuer
+	WorkflowQueue       tasks.WorkflowEnqueuer
+	WikiQueue           tasks.WikiEnqueuer
+	WikiLocalEmbeddings bool
+	FeedQueue           tasks.FeedEnqueuer
+	ImportQueue         tasks.ImportEnqueuer
+	Events              analysis.EventPublisher
+	FeedRedis           *redis.Client
+	StatsRedis          *redis.Client
+	Alerts              *alerts.Engine
+	Simulator           *Simulator
+	RateLimitPerMin     int
 }
 
 type datasetListRow struct {

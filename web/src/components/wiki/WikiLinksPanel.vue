@@ -12,22 +12,21 @@ import {
   wikiLinkLabels,
 } from '@/api/wiki'
 import { Button, Card, Input } from '@/components/ui'
+import { useWikiEmbedding } from '@/composables/useWikiEmbedding'
 import { errMsg } from '@/lib/errors'
-import { useSettingsStore } from '@/stores/settings'
 
 const props = defineProps<{ pageId: string; links: WikiLink[]; editable: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const targetSlug = ref('')
 const writing = ref(false)
 const actionError = ref('')
-const settings = useSettingsStore()
+const {
+  ready: embeddingReady,
+  isPending: embeddingPending,
+  config: embeddingConfig,
+} = useWikiEmbedding()
 const recurrence = useMutation({
-  mutationFn: () =>
-    matchWikiRecurrence(props.pageId, {
-      apiKey: settings.apiKey,
-      baseUrl: settings.baseUrl,
-      model: settings.embeddingModel,
-    }),
+  mutationFn: () => matchWikiRecurrence(props.pageId, embeddingConfig()),
 })
 const { data: recurrenceResults, isPending: recurrencePending, error: recurrenceError } = recurrence
 const recurrenceMatches = computed(() =>
@@ -101,14 +100,17 @@ function addManual() {
     <template v-if="editable">
       <div class="space-y-2 border-t border-ink-700/60 pt-3">
         <Button
-          v-if="settings.apiKey.trim() && settings.embeddingModel.trim()"
+          v-if="!embeddingPending && embeddingReady"
           size="sm"
           variant="outline"
           :disabled="recurrencePending"
           @click="recurrence.mutate()"
           >{{ recurrencePending ? '匹配中…' : '匹配疑似复发' }}</Button
         >
-        <RouterLink v-else to="/settings" class="text-xs text-accent-500 underline"
+        <RouterLink
+          v-else-if="!embeddingPending"
+          to="/settings"
+          class="text-xs text-accent-500 underline"
           >配置复发匹配的向量模型</RouterLink
         >
         <p v-if="recurrenceError" role="alert" class="text-sm text-red-400">

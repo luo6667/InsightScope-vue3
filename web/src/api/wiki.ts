@@ -100,13 +100,15 @@ export function wikiSource(page: WikiPage) {
 }
 
 export const listWiki = (filters: Record<string, unknown>) => get<WikiList>('/wiki/pages', filters)
+export const getWikiEmbeddingProvider = () =>
+  get<{ localModel: string }>('/wiki/embedding-provider')
 export const searchWikiSemantically = (
   query: string,
   tag: string,
   module: string,
-  config: WikiEmbeddingConfig,
+  config?: WikiEmbeddingConfig,
 ) => post<WikiSemanticResult>('/wiki/search', { query, tag, module, config })
-export const matchWikiRecurrence = (id: string, config: WikiEmbeddingConfig) =>
+export const matchWikiRecurrence = (id: string, config?: WikiEmbeddingConfig) =>
   post<WikiSemanticResult>('/wiki/pages/' + encodeURIComponent(id) + '/match-recurrence', {
     config,
   })

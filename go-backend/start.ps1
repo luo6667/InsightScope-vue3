@@ -21,6 +21,17 @@ if ($existing.Count -gt 0) {
     throw 'Only part of the backend is running. Use .\stop.cmd, then retry.'
 }
 
+$wikiEmbeddingsProfile = Join-Path $local 'wiki-embeddings.json'
+if (Test-Path -LiteralPath $wikiEmbeddingsProfile) {
+    $env:WIKI_LOCAL_EMBEDDINGS = '1'
+    try {
+        $wikiEmbeddings = Get-Content -Raw -LiteralPath $wikiEmbeddingsProfile | ConvertFrom-Json
+        & (Join-Path $root 'start-wiki-embeddings.ps1') -Python $wikiEmbeddings.python -ModelDirectory $wikiEmbeddings.modelDirectory
+    } catch {
+        Write-Warning "Wiki embedding service unavailable: $($_.Exception.Message)"
+    }
+}
+
 $savedKey = if (Test-Path -LiteralPath $keyFile) { [IO.File]::ReadAllText($keyFile).Trim() } else { '' }
 $providedKey = $env:ANALYSIS_ENCRYPTION_KEY
 if ($savedKey -and $providedKey -and $savedKey -ne $providedKey) {

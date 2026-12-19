@@ -65,6 +65,15 @@ InsightScope 面向需要持续处理用户反馈的产品团队。可以把不�
 
 在「设置 → AI 服务」填写服务支持的向量模型 ID 后，Wiki 已发布列表可用「语义搜索」。管理者可在知识页的「相关知识页」中匹配同数据集的历史问题，并确认复发关联。匹配使用现有 BYOK 服务，每次取最近更新的至多 100 个候选，仅发送查询与经脱敏截短的标题和症状。确认关联沿用 Wiki 互链，不增加复发反馈计数。
 
+本机也可以使用 `BAAI/bge-small-zh-v1.5`。将 ONNX 权重 `verified-model.onnx`、`tokenizer.json` 和用于推理的 `deps` 目录放在 `go-backend/.local/semantic-demo`，或通过 `-ModelDirectory` 指定模型目录。以下命令在 `go-backend` 下运行。用 `-Python` 指定与依赖版本匹配的解释器。
+
+```powershell
+.\start-wiki-embeddings.ps1 -Python 'D:/python/python.exe'
+.\start.ps1
+```
+
+首次启动会记录本地解释器和模型位置，后续 `start.ps1` 自动启动或复用该服务。如 API 已运行，按现有后端启动流程重启以读取此设置。Go 只在启用时调用本机 `127.0.0.1:18765` 的固定向量端口。Wiki 页会自动使用本地向量，AI 服务中的对话与 Wiki 草稿仍用原有 BYOK 配置。
+
 处理报告保留生成时的证据与指标快照。Wiki 知识页经过审核后发布，保留可编辑的处理知识和持续更新的复发时间线。
 
 截图预留｜桌面审核页的表单和实时预览、详情页的疑似复发横幅。真实模型草稿质量的验收方法见[阶段 B 验证记录](docs/wiki-stage-b-verification.md)。
