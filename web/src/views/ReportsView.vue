@@ -81,14 +81,6 @@ const weeklyError = ref<string | null>(null)
 const history = ref<DatasetReport[]>([])
 const selectedHistoryId = ref('')
 const activeHistory = computed(() => history.value.find((row) => row.id === selectedHistoryId.value))
-const reportReferences = computed(() => {
-  const content = activeHistory.value?.content ?? report.value
-  const ids = new Set<string>()
-  for (const match of content.matchAll(/\[评论 #(\d+)\]\(\/comments\?dataset=(\d+)&comment=(\d+)\)/g)) {
-    if (match[2] === datasetId.value && match[1] === match[3]) ids.add(match[1]!)
-  }
-  return [...ids]
-})
 watch(
   [datasetId, linkedReportId],
   ([, id]) => { selectedHistoryId.value = id },
@@ -401,32 +393,12 @@ const historyTitle = computed(() => {
             @click="confirmReportDelete('processing', activeProblemReport.id)"
           >删除处理报告</Button>
         </div>
-        <ReportMarkdown :content="activeProblemReport.content" />
-        <div
-          v-if="activeProblemReport.references.length"
-          class="mt-4 border-t border-ink-800 pt-3 text-xs text-ink-400"
-        >
-          引用的原始评论
-        </div>
-        <div
-          v-for="reference in activeProblemReport.references"
-          :key="`${reference.problemId}:${reference.commentId}`"
-          class="mt-2 flex flex-wrap gap-2 text-xs"
-        >
-          <Button size="sm"
-            :to="{ path: '/problems', query: { dataset: datasetId, problem: reference.problemId } }"
-            >问题卡片</Button>
-          <Button size="sm"
-            :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: reference.commentId } }"
-            >评论 #{{ reference.commentId }}</Button>
-          <Button size="sm"
-            v-if="reference.sourceUrl"
-            :href="reference.sourceUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            >外部原文</Button>
-          <span class="text-ink-400">{{ reference.content }}</span>
-        </div>
+        <ReportMarkdown
+          :key="activeProblemReport.id"
+          :content="activeProblemReport.content"
+          :dataset-id="datasetId"
+          :references="activeProblemReport.references"
+        />
       </div>
     </Card>
 
@@ -490,11 +462,10 @@ const historyTitle = computed(() => {
             </div>
             <ReportMarkdown
               v-if="report || activeHistory"
+              :key="activeHistory?.id ?? 'current'"
               :content="activeHistory ? activeHistory.content : report"
+              :dataset-id="datasetId"
             />
-            <nav v-if="reportReferences.length" aria-label="报告原文依据" class="mt-4 flex flex-wrap gap-3 border-t border-ink-800 pt-3 text-xs">
-              <Button size="sm" v-for="id in reportReferences" :key="id" :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: id } }">查看评论 #{{ id }}</Button>
-            </nav>
           </div>
         </Card>
       </div>

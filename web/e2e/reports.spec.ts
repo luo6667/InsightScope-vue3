@@ -7,7 +7,7 @@ const createdAt = '2026-12-11T08:00:00Z'
 const oldSnapshot = {
   id: '31',
   datasetId: '7',
-  content: '# 既有处理快照\n\n### 配送问题\n\n- **仍在处理**\n\n<span data-report-preview="raw">原始 HTML</span>',
+  content: '# 既有处理快照\n\n### 配送问题\n\n- **仍在处理**\n- 评论 #10：配送延迟\n\n<span data-report-preview="raw">原始 HTML</span>',
   metrics: { problems: 1 },
   references: [
     {
@@ -24,12 +24,16 @@ const newSnapshot = {
   id: '32',
   content: '# 本次处理快照\n记录两个问题的最新处置状态。',
   metrics: { problems: 2 },
+  references: [
+    ...oldSnapshot.references,
+    { problemId: '5', commentId: '12', content: '默认设置入口难找', sourceUrl: '' },
+  ],
 }
 const oldWeekly = {
   id: '51',
   datasetId: '7',
   datasetName: '历史周报样本',
-  content: '# 旧周报\n[评论 #10](/comments?dataset=7&comment=10)',
+  content: '# 旧周报\n配送延迟。[评论 #10](/comments?dataset=7&comment=10)\n\n恢复入口难找。[评论 #11](/comments?dataset=7&comment=11)\n\n## 原文依据\n\n- [评论 #11](/comments?dataset=7&comment=11)：没找到恢复默认设置的入口。',
   createdAt,
 }
 const stats = {
@@ -142,6 +146,8 @@ test('processing reports open by default and keep snapshot links, generation, hi
   await expect(processing.getByRole('heading', { name: '配送问题', level: 3 })).toBeVisible()
   await expect(processing.getByRole('listitem').getByText('仍在处理')).toBeVisible()
   await expect(processing.locator('[data-report-preview="raw"]')).toHaveCount(0)
+  await processing.getByRole('button', { name: '查看问题依据' }).click()
+  await expect(processing.getByRole('button', { name: '查看问题依据' })).toHaveAttribute('aria-pressed', 'true')
   await expect(processing.getByRole('link', { name: '问题卡片' })).toHaveAttribute(
     'href',
     '/problems?dataset=7&problem=4',
@@ -157,6 +163,11 @@ test('processing reports open by default and keep snapshot links, generation, hi
   )
   await processing.getByRole('button', { name: '生成处理报告' }).click()
   await expect(processing.getByText(/本次处理快照/)).toBeVisible()
+  await expect(processing.getByRole('link', { name: '查看问题列表' })).toHaveAttribute(
+    'href',
+    '/problems?dataset=7',
+  )
+  await expect(processing.getByRole('link', { name: '问题卡片', exact: true })).toHaveCount(0)
   await expectMarkdown(
     page,
     processing.getByRole('button', { name: '导出 Markdown' }),
@@ -299,6 +310,16 @@ test('legacy report links open the weekly tab for read-only members and preserve
     'href',
     '/data?tab=comments&dataset=7&comment=10',
   )
+  const evidence = weekly.getByRole('complementary', { name: '报告依据' })
+  await weekly.getByRole('button', { name: '评论 #11', exact: true }).first().click()
+  await expect(evidence.getByText('没找到恢复默认设置的入口。')).toBeVisible()
+  await expect(evidence.getByRole('link', { name: '查看评论 #10' })).toHaveCount(0)
+  await expect(evidence.getByRole('link', { name: '查看评论 #11' })).toHaveAttribute(
+    'href',
+    '/data?tab=comments&dataset=7&comment=11',
+  )
+  await evidence.getByRole('button', { name: '全部依据' }).click()
+  await expect(evidence.getByRole('link', { name: '查看评论 #10' })).toBeVisible()
   await expect(weekly.getByRole('button', { name: '生成 AI 周报' })).toHaveCount(0)
   await expect(weekly.getByRole('button', { name: '删除历史报告' })).toHaveCount(0)
   await expect(weekly.getByRole('button', { name: '导出', exact: true })).toBeVisible()
