@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -117,7 +119,17 @@ func (s Server) appendImportBatch(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
+	s.checkImportedKeywords(c.Request.Context(), batch.DatasetID, batch.ID, batch.AddedCount)
 	c.JSON(200, gin.H{"datasetId": strconv.FormatUint(id, 10), "batch": batchJSON(batch)})
+}
+
+func (s Server) checkImportedKeywords(ctx context.Context, datasetID string, batchID uint64, addedCount int) {
+	if s.Alerts == nil || addedCount == 0 {
+		return
+	}
+	if err := s.Alerts.CheckImport(ctx, datasetID, batchID); err != nil {
+		log.Printf("[import] alert check for batch %d: %v", batchID, err)
+	}
 }
 
 func appendImportBatch(tx *gorm.DB, datasetID, platform string, body importBatchRequest) (data.ImportBatch, error) {

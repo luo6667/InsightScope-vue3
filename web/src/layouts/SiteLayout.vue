@@ -27,10 +27,16 @@ import {
 } from 'lucide-vue-next'
 import { motion } from 'motion-v'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 
 import { http } from '@/api/client'
+import { useCurrentDataset } from '@/composables/useCurrentDataset'
+import { useAlerts } from '@/composables/useData'
+import { useDatasetSocket } from '@/composables/useDatasetSocket'
+import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
 import { useTheme } from '@/composables/useTheme'
+import AlertBadge from '@/layouts/AlertBadge.vue'
 import IslandItem from '@/layouts/IslandItem.vue'
 import { clearSession, getCurrentUser, SESSION_CHANGED_EVENT, UNAUTHORIZED_EVENT } from '@/lib/auth'
 import { disconnectSocket, getSocket } from '@/lib/socket'
@@ -53,9 +59,39 @@ const nav: NavItem[] = [
 ]
 
 const route = useRoute()
+const router = useRouter()
 const isCommentsTab = computed(() => route.name === 'data' && route.query.tab === 'comments')
 const { theme, toggleTheme } = useTheme()
 const currentUser = ref(getCurrentUser())
+const { datasetId } = useCurrentDataset()
+const { unacknowledged } = useAlerts(datasetId)
+const invalidate = useInvalidateDataset()
+
+useDatasetSocket(datasetId, {
+  connect: () => invalidate.alerts(datasetId.value),
+  'alert:new': (event) => {
+    if (!event || typeof event !== 'object' || !('datasetId' in event) ||
+      event.datasetId !== datasetId.value ||
+      !('id' in event) || typeof event.id !== 'string' ||
+      !('message' in event) || typeof event.message !== 'string') return
+    const { id, datasetId: alertDatasetId, message } = event
+    invalidate.alerts(alertDatasetId)
+    toast.warning('告警已触发', {
+      id: `dataset-alert:${id}`,
+      description: message,
+      duration: 10000,
+      position: 'top-center',
+      class: 'dataset-alert-toast',
+      closeButton: true,
+      closeButtonPosition: 'top-right',
+      action: {
+        label: '查看告警',
+        onClick: () => { void router.push({ name: 'alerts', query: { dataset: alertDatasetId } }) },
+      },
+    })
+  },
+})
+
 const syncUser = () => {
   currentUser.value = getCurrentUser()
 }
@@ -63,7 +99,16 @@ onMounted(() => {
   window.addEventListener(SESSION_CHANGED_EVENT, syncUser)
   if (currentUser.value) getSocket()
 })
-onUnmounted(() => window.removeEventListener(SESSION_CHANGED_EVENT, syncUser))
+const dismissAlertToasts = () => {
+  for (const entry of toast.getToasts()) {
+    if (typeof entry.id === 'string' && entry.id.startsWith('dataset-alert:')) toast.dismiss(entry.id)
+  }
+}
+watch(datasetId, dismissAlertToasts)
+onUnmounted(() => {
+  window.removeEventListener(SESSION_CHANGED_EVENT, syncUser)
+  dismissAlertToasts()
+})
 const logout = async () => {
   try {
     await http.post('/auth/logout')
@@ -136,7 +181,9 @@ const isActive = (to: string) => route.path === to || (to === '/wiki' && route.p
               :label="item.label"
               :icon="item.icon"
               :active="isActive(item.to)"
-            />
+            >
+              <AlertBadge v-if="item.to === '/alerts'" :count="unacknowledged" class="ml-auto" />
+            </IslandItem>
           </div>
         </div>
       </div>
@@ -210,7 +257,11 @@ const isActive = (to: string) => route.path === to || (to === '/wiki' && route.p
           aria-controls="mobile-more-links"
           @click="moreOpen = !moreOpen"
         >
-          <MoreHorizontal :size="18" />更多
+          <span class="relative">
+            <MoreHorizontal :size="18" />
+            <AlertBadge v-if="!moreOpen" :count="unacknowledged" class="absolute -right-2.5 -top-2" />
+          </span>
+          更多
         </button>
         <button
           class="flex flex-col items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] text-ink-400 min-[390px]:px-3"
@@ -229,6 +280,7 @@ const isActive = (to: string) => route.path === to || (to === '/wiki' && route.p
       >
         <RouterLink v-for="item in mobileMore" :key="item.to" :to="item.to" class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-100 hover:bg-ink-800" @click="moreOpen = false">
           <component :is="item.icon" :size="16" />{{ item.label }}
+          <AlertBadge v-if="item.to === '/alerts'" :count="unacknowledged" class="ml-auto" />
         </RouterLink>
         <RouterLink to="/settings" class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-100 hover:bg-ink-800" @click="moreOpen = false">
           <Settings :size="16" />设置
@@ -258,6 +310,19 @@ const isActive = (to: string) => route.path === to || (to === '/wiki' && route.p
 </template>
 
 <style scoped>
+:global([data-sonner-toast].dataset-alert-toast[data-styled='true']) {
+  padding: 18px;
+  font-size: 14px;
+}
+
+@media (min-width: 601px) {
+  :global([data-sonner-toast].dataset-alert-toast[data-styled='true']) {
+    left: 50%;
+    width: 26rem;
+    translate: -50% 0;
+  }
+}
+
 .nav-group-title {
   padding: 0.75rem 0.875rem 0.5rem;
   font-size: 0.875rem;

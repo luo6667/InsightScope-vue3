@@ -76,3 +76,68 @@ test('legacy redirects preserve dataset and hash while member navigation exclude
   await nav.getByRole('link', { name: '舆情报告' }).click()
   await expect(page.getByRole('heading', { name: '舆情报告' })).toBeVisible()
 })
+
+test('the navigation count and top alerts follow the selected dataset', async ({ page }) => {
+  await mockSite(page, 'admin', true)
+  const datasets = ['7', '8'].map(id => ({
+    id, name: '反馈 ' + id, type: 'imported', permissions: ['view', 'manage_alerts'],
+  }))
+  await page.route('**/api/datasets', route => route.fulfill({ json: { datasets } }))
+  const makeAlert = (id: string, message: string, datasetId = '7') => ({
+    id, datasetId, type: 'keyword', severity: 'info', message,
+    value: 1, triggeredAt: '2026-12-12T08:00:00Z', acknowledged: false,
+  })
+  const otherDatasetAlert = makeAlert('90', '其他数据集的告警', '8')
+  const alerts = [makeAlert('91', '历史告警'), otherDatasetAlert]
+  await page.route(url => url.pathname === '/api/alerts', route => {
+    const datasetId = new URL(route.request().url()).searchParams.get('datasetId')
+    const rows = datasetId ? alerts.filter(alert => alert.datasetId === datasetId) : alerts
+    return route.fulfill({ json: { alerts: rows, unacknowledgedCount: rows.filter(alert => !alert.acknowledged).length } })
+  })
+  await page.route('**/api/alerts/*/ack', route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)
+    const alert = alerts.find(row => row.id === id)
+    if (alert) alert.acknowledged = true
+    return route.fulfill({ json: { ok: true } })
+  })
+  let sendAlert: ((alert: ReturnType<typeof makeAlert>) => void) | undefined
+  await page.routeWebSocket('**/socket.io/**', socket => {
+    socket.onMessage(message => {
+      if (message === '40') socket.send('40{"sid":"alert-namespace"}')
+      if (message === '42["join-dataset","7"]') {
+        sendAlert = alert => socket.send('42' + JSON.stringify(['alert:new', alert]))
+      }
+    })
+    socket.send('0{"sid":"alert-test","upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}')
+  })
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/problems?dataset=7')
+  const nav = page.getByRole('navigation', { name: '主导航' })
+  const alertLink = nav.getByRole('link', { name: /告警中心/ })
+  await expect(alertLink.getByRole('img', { name: '当前数据集 1 条未确认告警' })).toBeVisible()
+  const top = page.locator('[data-sonner-toaster][data-y-position="top"][data-x-position="center"]')
+  await expect(top.getByText('历史告警')).toHaveCount(0)
+  await expect.poll(() => Boolean(sendAlert)).toBe(true)
+  sendAlert!(otherDatasetAlert)
+
+  const dismissible = makeAlert('92', '检测到敏感关键词「垃圾」')
+  alerts.push(dismissible)
+  sendAlert!(dismissible)
+  await expect(top.getByText(dismissible.message)).toBeVisible()
+  await expect(top.getByText(otherDatasetAlert.message)).toHaveCount(0)
+  await top.getByRole('button', { name: '关闭提示' }).click()
+  await expect(top.getByText(dismissible.message)).toHaveCount(0)
+  await expect(alertLink.getByRole('img', { name: '当前数据集 2 条未确认告警' })).toBeVisible()
+
+  const actionable = makeAlert('93', '检测到敏感关键词「退款」')
+  alerts.push(actionable)
+  sendAlert!(actionable)
+  await top.getByRole('button', { name: '查看告警' }).click()
+  await expect(page).toHaveURL(/\/alerts\?dataset=7$/)
+  await expect(alertLink.getByRole('img', { name: '当前数据集 3 条未确认告警' })).toBeVisible()
+  await page.getByRole('button', { name: '确认', exact: true }).first().click()
+  await expect(alertLink.getByRole('img', { name: '当前数据集 2 条未确认告警' })).toBeVisible()
+  await page.goto('/alerts?dataset=8')
+  await expect(alertLink.getByRole('img', { name: '当前数据集 1 条未确认告警' })).toBeVisible()
+})

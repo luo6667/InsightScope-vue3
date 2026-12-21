@@ -2,7 +2,6 @@ package alerts
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -36,7 +35,7 @@ type trigger struct {
 func commentIDs(rows []data.Comment, negativeOnly bool, limit int) []uint64 {
 	ids := make([]uint64, 0, limit)
 	for _, row := range rows {
-		if row.ID == 0 || negativeOnly && row.Sentiment != "neg" {
+		if row.ID == 0 || negativeOnly && (!row.Analyzed || row.Sentiment != "neg") {
 			continue
 		}
 		ids = append(ids, row.ID)
@@ -47,6 +46,26 @@ func commentIDs(rows []data.Comment, negativeOnly bool, limit int) []uint64 {
 	return ids
 }
 
+func negativeRate(rows []data.Comment) (int, float64) {
+	valid, negative := 0, 0
+	for _, row := range rows {
+		if !row.Analyzed {
+			continue
+		}
+		switch row.Sentiment {
+		case "neg":
+			negative++
+			valid++
+		case "pos", "neu":
+			valid++
+		}
+	}
+	if valid == 0 {
+		return 0, 0
+	}
+	return valid, float64(negative) / float64(valid)
+}
+
 func (e Engine) Check(ctx context.Context, datasetID string, cutoff *time.Time) error {
 	var rules []data.AlertRule
 	if err := e.DB.WithContext(ctx).Where("datasetId = ? AND enabled = ?", datasetID, true).Find(&rules).Error; err != nil {
@@ -54,6 +73,9 @@ func (e Engine) Check(ctx context.Context, datasetID string, cutoff *time.Time) 
 	}
 	if len(rules) == 0 {
 		return nil
+	}
+	if err := e.checkKeywords(ctx, datasetID, rules, cutoff, 0); err != nil {
+		return err
 	}
 	anchor := time.Now().UTC()
 	if cutoff != nil {
@@ -67,23 +89,14 @@ func (e Engine) Check(ctx context.Context, datasetID string, cutoff *time.Time) 
 		return q
 	}
 	var recent []data.Comment
-	if err := query().Order("timestamp DESC").Limit(window).Find(&recent).Error; err != nil {
+	if err := query().Order("timestamp DESC, id DESC").Limit(window).Find(&recent).Error; err != nil {
 		return err
 	}
-	neg := 0
-	for _, c := range recent {
-		if c.Sentiment == "neg" {
-			neg++
-		}
-	}
-	negRate := 0.0
-	if len(recent) > 0 {
-		negRate = float64(neg) / float64(len(recent))
-	}
+	valid, negRate := negativeRate(recent)
 	triggers := make([]trigger, 0, len(rules)+1)
 	if len(recent) >= 5 {
 		var all []data.Comment
-		if err := query().Select("sentiment").Order("timestamp ASC").Find(&all).Error; err == nil {
+		if err := query().Select("sentiment", "analyzed").Order("timestamp ASC, id ASC").Find(&all).Error; err == nil {
 			if msg := anomalyMessage(all); msg != "" {
 				triggers = append(triggers, trigger{"negativity", "critical", msg, math.Round(negRate * 100), commentIDs(recent, true, 5)})
 			}
@@ -94,24 +107,8 @@ func (e Engine) Check(ctx context.Context, datasetID string, cutoff *time.Time) 
 	for _, rule := range rules {
 		switch rule.Type {
 		case "negativity":
-			if len(recent) >= 5 && negRate >= rule.Threshold/100 {
-				triggers = append(triggers, trigger{"negativity", "warning", fmt.Sprintf("负面率超过阈值 %s%%：当前 %.0f%%", formatNumber(rule.Threshold), math.Round(negRate*100)), math.Round(negRate * 100), commentIDs(recent, true, 5)})
-			}
-		case "keyword":
-			if rule.Keyword == "" {
-				continue
-			}
-			var hit data.Comment
-			like := "%" + escapeLike(rule.Keyword) + "%"
-			hitQuery := e.DB.WithContext(ctx).Where("datasetId = ? AND content LIKE ?", datasetID, like)
-			if cutoff != nil {
-				hitQuery = hitQuery.Where("timestamp <= ?", anchor)
-			}
-			err := hitQuery.Order("timestamp DESC").First(&hit).Error
-			if err == nil {
-				triggers = append(triggers, trigger{"keyword", "info", fmt.Sprintf("检测到敏感关键词「%s」：%s…", rule.Keyword, truncate(hit.Content, 40)), 1, []uint64{hit.ID}})
-			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
+			if valid >= 5 && negRate >= rule.Threshold/100 {
+				triggers = append(triggers, trigger{"negativity", "warning", fmt.Sprintf("负面率超过阈值 %s%%：当前 %.0f%%（%d 条已分析）", formatNumber(rule.Threshold), math.Round(negRate*100), valid), math.Round(negRate * 100), commentIDs(recent, true, 5)})
 			}
 		case "volume":
 			minutes := rule.WindowMin
@@ -147,24 +144,11 @@ func (e Engine) Check(ctx context.Context, datasetID string, cutoff *time.Time) 
 		}
 		alert := data.Alert{DatasetID: datasetID, Type: item.kind, Severity: item.severity, Message: item.message, Value: item.value, TriggeredAt: time.Now().UTC(), Acknowledged: false}
 		if err := e.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := tx.Create(&alert).Error; err != nil {
-				return err
-			}
-			for _, commentID := range item.evidence {
-				if err := tx.Create(&data.AlertEvidence{AlertID: alert.ID, CommentID: commentID}).Error; err != nil {
-					return err
-				}
-			}
-			return nil
+			return saveAlert(tx, &alert, item.evidence)
 		}); err != nil {
 			return err
 		}
-		if e.Events != nil {
-			payload := map[string]any{"id": strconv.FormatUint(alert.ID, 10), "datasetId": datasetID, "type": alert.Type, "severity": alert.Severity, "message": alert.Message, "value": alert.Value, "triggeredAt": alert.TriggeredAt, "acknowledged": false}
-			if err := e.Events.Publish(ctx, datasetID, "alert:new", payload); err != nil {
-				log.Printf("[alerts] event for %s: %v", datasetID, err)
-			}
-		}
+		e.publishAlert(ctx, alert)
 	}
 	return nil
 }
@@ -173,21 +157,11 @@ func anomalyMessage(rows []data.Comment) string {
 	if len(rows) < 21 {
 		return ""
 	}
-	neg := 0
 	seq := make([]float64, 0, (len(rows)+4)/5)
-	for i := range rows {
-		if rows[i].Sentiment == "neg" {
-			neg++
-		}
-		if i >= window && rows[i-window].Sentiment == "neg" {
-			neg--
-		}
-		if i%5 == 0 {
-			denominator := i + 1
-			if denominator > window+1 {
-				denominator = window + 1
-			}
-			seq = append(seq, math.Round(float64(neg)/float64(denominator)*100)/100)
+	for i := 0; i < len(rows); i += 5 {
+		valid, rate := negativeRate(rows[max(0, i-window) : i+1])
+		if valid > 0 {
+			seq = append(seq, math.Round(rate*100)/100)
 		}
 	}
 	if len(seq) < 5 {
@@ -213,6 +187,28 @@ func anomalyMessage(rows []data.Comment) string {
 		return ""
 	}
 	return fmt.Sprintf("负面率异常突增：当前 %.0f%%，基线 %.0f%%（Z=%.1f）", math.Round(current*100), math.Round(mean*100), z)
+}
+
+func saveAlert(tx *gorm.DB, alert *data.Alert, evidence []uint64) error {
+	if err := tx.Create(alert).Error; err != nil {
+		return err
+	}
+	for _, commentID := range evidence {
+		if err := tx.Create(&data.AlertEvidence{AlertID: alert.ID, CommentID: commentID}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e Engine) publishAlert(ctx context.Context, alert data.Alert) {
+	if e.Events == nil {
+		return
+	}
+	payload := map[string]any{"id": strconv.FormatUint(alert.ID, 10), "datasetId": alert.DatasetID, "type": alert.Type, "severity": alert.Severity, "message": alert.Message, "value": alert.Value, "triggeredAt": alert.TriggeredAt, "acknowledged": false}
+	if err := e.Events.Publish(ctx, alert.DatasetID, "alert:new", payload); err != nil {
+		log.Printf("[alerts] event for %s: %v", alert.DatasetID, err)
+	}
 }
 
 func escapeLike(value string) string {

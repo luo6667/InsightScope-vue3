@@ -13,11 +13,14 @@ import { Toaster } from 'vue-sonner'
 import AccessGate from '@/components/AccessGate.vue'
 import ErrorBoundary from '@/components/ErrorBoundary.vue'
 import PageLoading from '@/components/PageLoading.vue'
+import { useTheme } from '@/composables/useTheme'
 import SiteLayout from '@/layouts/SiteLayout.vue'
+
+const { theme } = useTheme()
 </script>
 
 <template>
-  <Toaster theme="dark" position="top-center" rich-colors />
+  <Toaster :theme="theme" position="top-center" :toast-options="{ closeButtonAriaLabel: '关闭提示' }" rich-colors />
   <AccessGate>
     <SiteLayout>
       <!-- ErrorBoundary ↔ Next 的 app/error.tsx；Suspense 的 fallback ↔ app/(site)/loading.tsx（路由懒加载） -->

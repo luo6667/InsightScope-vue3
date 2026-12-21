@@ -40,7 +40,7 @@ const invalidate = useInvalidateDataset()
 const { data: datasets } = useDatasets()
 const canManageAlerts = computed(() => datasets.value?.find((row) => row.id === datasetId.value)?.permissions?.includes('manage_alerts') ?? false)
 const { data: rules } = useAlertRules(datasetId)
-const { data: alerts } = useAlerts(datasetId)
+const { alerts, unacknowledged: unacked } = useAlerts(datasetId)
 
 const del = useMutation({
   mutationFn: deleteRule,
@@ -51,11 +51,9 @@ const toggle = useMutation({
   onSuccess: () => invalidate.rules(datasetId.value),
 })
 const ack = useMutation({
-  mutationFn: ackAlert,
-  onSuccess: () => invalidate.alerts(datasetId.value),
+  mutationFn: (alert: { id: string; datasetId: string }) => ackAlert(alert.id),
+  onSuccess: (_, alert) => invalidate.alerts(alert.datasetId),
 })
-
-const unacked = computed(() => alerts.value?.filter((a) => !a.acknowledged).length ?? 0)
 
 // ============ 原 AlertCenterPage 里的 RuleForm 子组件（内联，表单状态同名） ============
 const ruleType = ref('negativity')
@@ -295,7 +293,7 @@ v-if="canManageAlerts"
                     v-if="canManageAlerts && !a.acknowledged"
                     size="sm"
                     variant="outline"
-                    @click="ack.mutate(a.id)"
+                    @click="ack.mutate(a)"
                   >
                     <Check :size="12" />
                     确认

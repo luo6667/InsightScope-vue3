@@ -677,6 +677,7 @@ func (s Server) HandleImport(ctx context.Context, task *asynq.Task) error {
 		_ = s.DB.WithContext(ctx).Model(&data.ImportJob{}).Where("id = ? AND status = ?", job.ID, "cancel_requested").Update("status", "cancelled").Error
 		return nil
 	}
+	s.checkImportedKeywords(ctx, final.DatasetID, final.BatchID, final.AddedCount)
 	_ = os.Remove(preview.FilePath)
 	return nil
 }

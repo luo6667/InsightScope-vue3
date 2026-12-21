@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -32,6 +33,27 @@ func requestJSON(server Server, method, path, body string) *httptest.ResponseRec
 	req.Header.Set("Content-Type", "application/json")
 	server.Router().ServeHTTP(w, req)
 	return w
+}
+
+func TestListAlertsCountsUnacknowledgedBeyondPage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	server, mock := writeTestServer(t)
+	mock.ExpectQuery("SELECT count\\(\\*\\) FROM .alerts. WHERE datasetId = \\? AND acknowledged = \\?").
+		WithArgs("7", false).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(120))
+	mock.ExpectQuery("SELECT .* FROM .alerts. WHERE datasetId = \\? ORDER BY triggeredAt DESC LIMIT \\?").
+		WithArgs("7", 1).WillReturnRows(sqlmock.NewRows([]string{"id", "datasetId", "acknowledged"}).AddRow(91, "7", true))
+
+	response := requestJSON(server, http.MethodGet, "/api/alerts?datasetId=7&limit=1", "")
+	var result struct {
+		Count  int   `json:"unacknowledgedCount"`
+		Alerts []any `json:"alerts"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || response.Code != 200 || result.Count != 120 || len(result.Alerts) != 1 {
+		t.Fatalf("status=%d result=%+v body=%s error=%v", response.Code, result, response.Body, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestCreateRuleRejectsMissingKeywordBeforeDatabase(t *testing.T) {

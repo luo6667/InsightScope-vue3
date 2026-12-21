@@ -29,6 +29,7 @@ defineProps<{ to: string; label: string; icon: Component; active: boolean }>()
       />
       <component :is="icon" :size="17" :stroke-width="2" class="nav-icon shrink-0" />
       <span>{{ label }}</span>
+      <slot />
     </span>
   </RouterLink>
 </template>
