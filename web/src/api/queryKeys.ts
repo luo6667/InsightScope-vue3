@@ -33,8 +33,6 @@ export const queryKeys = {
   commentsInfinite: (datasetId: string, filters?: Record<string, unknown>) =>
     ['comments', datasetId, 'infinite', JSON.stringify(filters ?? {})] as const,
 
-  /** 最新分析任务 */
-  job: (datasetId: string) => ['job', datasetId] as const,
   /** 告警规则列表 */
   rules: (datasetId: string) => ['rules', datasetId] as const,
   /** 告警记录列表 */

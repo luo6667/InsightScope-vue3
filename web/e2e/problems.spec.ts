@@ -66,7 +66,8 @@ for (const width of [1280, 390]) {
     const drawer = page.getByRole('region', { name: '物流问题' })
     await expect(drawer.getByRole('link', { name: '查看证据' })).toHaveAttribute('href', /comment=10/)
     await drawer.getByRole('button', { name: '编辑', exact: true }).click()
-    const reminder = drawer.getByRole('status').filter({ hasText: '修复后出现新增同类负面反馈' })
+    const editor = page.getByRole('dialog', { name: '编辑问题' })
+    const reminder = editor.getByRole('status').filter({ hasText: '修复后出现新增同类负面反馈' })
     await expect(reminder).toBeVisible()
     await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue('resolved')
     await expect(page.getByText('用于区分修复前后的新增反馈', { exact: false })).toBeVisible()
@@ -76,16 +77,16 @@ for (const width of [1280, 390]) {
     await page.screenshot({ path: testInfo.outputPath(`reminder-${width}.png`), fullPage: true })
     await reminder.getByRole('button', { name: '排除提示' }).click()
     await expect(page.getByText('请先在备注中填写排除复发的依据')).toBeVisible()
-    await page.getByPlaceholder('记录处理依据或下一步动作；忽略时须说明原因').fill('核查为旧版本反馈')
+    await page.getByPlaceholder('记录处理依据或下一步动作').fill('核查为旧版本反馈')
     await reminder.getByRole('button', { name: '排除提示' }).click()
     await expect(reminder).toHaveCount(0)
     await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue('resolved')
     dismissed = false
     await page.reload()
-    await expect(reminder).toBeVisible()
+    await expect(drawer.getByRole('link', { name: '查看证据' })).toBeVisible()
     await drawer.getByRole('button', { name: '编辑', exact: true }).click()
     await page.getByRole('combobox', { name: '状态', exact: true }).selectOption('in_progress')
-    await page.getByPlaceholder('记录处理依据或下一步动作；忽略时须说明原因').fill('确认仍有问题，重新处理')
+    await page.getByPlaceholder('记录处理依据或下一步动作').fill('确认仍有问题，重新处理')
     await page.getByRole('button', { name: '保存处理记录' }).click()
     await expect(reminder).toHaveCount(0)
     await expect(drawer.getByText('处理中', { exact: true })).toBeVisible()
@@ -100,7 +101,7 @@ for (const field of ['截止时间', '修复实际生效时间']) {
     await page.getByRole('button', { name: /物流问题/ }).click()
     await page.getByRole('button', { name: '编辑', exact: true }).click()
     await page.getByRole('combobox', { name: '状态', exact: true }).selectOption('resolved')
-    const note = page.getByPlaceholder('记录处理依据或下一步动作；忽略时须说明原因')
+    const note = page.getByPlaceholder('记录处理依据或下一步动作')
     await note.fill('待核对处理时间')
     const date = page.getByLabel(field)
     await date.fill('10000-01-01T12:00')
@@ -185,9 +186,12 @@ test('card workspace shows feedback first and filters the card column', async ({
   expect((await list.boundingBox())!.x).toBeLessThan((await detail.boundingBox())!.x)
   await page.screenshot({ path: testInfo.outputPath('problem-feedback-layout.png') })
   await page.getByRole('button', { name: '搜索问题', exact: true }).click()
-  await page.getByRole('textbox', { name: '按名称搜索问题' }).fill('登录')
+  const search = page.getByRole('textbox', { name: '按名称搜索问题' })
+  await search.fill('后闪')
   await expect(list.getByRole('button', { name: '登录后闪退' })).toBeVisible()
   await expect(list.getByRole('button', { name: '产品不好用' })).toHaveCount(0)
+  await search.clear()
+  await expect(list.getByRole('button', { name: '产品不好用' })).toBeVisible()
   await page.getByRole('button', { name: '搜索问题', exact: true }).click()
   await page.getByRole('button', { name: '筛选问题', exact: true }).click()
   await page.getByRole('combobox', { name: '按状态筛选问题' }).selectOption('in_progress')
@@ -253,17 +257,23 @@ test('only administrators can confirm deletion of the selected problem card', as
   await expect(memberDrawer.getByRole('button', { name: '删除卡片' })).toHaveCount(0)
 })
 
-test('editing protects unsaved changes when closing the form or switching cards', async ({ page }) => {
+test('the editor protects unsaved changes and restores focus when closed', async ({ page }) => {
   await page.getByRole('button', { name: '物流问题' }).click()
-  await page.getByRole('button', { name: '编辑', exact: true }).click()
-  const note = page.getByPlaceholder('记录处理依据或下一步动作；忽略时须说明原因')
+  const edit = page.getByRole('button', { name: '编辑', exact: true })
+  await edit.click()
+  const editor = page.getByRole('dialog', { name: '编辑问题' })
+  const note = editor.getByRole('textbox', { name: '处理备注' })
+  await expect(editor.getByRole('textbox', { name: '问题名称' })).toBeFocused()
   await note.fill('还未保存')
-  await page.getByRole('button', { name: '退出编辑' }).click()
+  await editor.getByRole('button', { name: '退出编辑' }).click()
   const prompt = page.getByRole('dialog', { name: '放弃未保存的修改？' })
   await prompt.getByRole('button', { name: '取消' }).click()
   await expect(note).toHaveValue('还未保存')
-  await page.getByRole('button', { name: '发货问题' }).click()
+  await page.keyboard.press('Escape')
   await prompt.getByRole('button', { name: '放弃修改' }).click()
+  await expect(editor).toHaveCount(0)
+  await expect(edit).toBeFocused()
+  await page.getByRole('button', { name: '发货问题' }).click()
   await expect(page.getByRole('region', { name: '发货问题' })).toBeVisible()
   await expect(note).toHaveCount(0)
 })
@@ -402,6 +412,27 @@ test('automatic workflow shares progress and controls across pages', async ({ pa
   await expect(page.getByText('自动分析报告已保存。', { exact: false })).toBeVisible()
   await expect(page.getByRole('link', { name: '查看评论 #10' })).toHaveAttribute('href', '/data?tab=comments&dataset=7&comment=10')
   expect(actions).toEqual(['workflows', 'pause', 'resume', 'stop', 'retry'])
+})
+
+test('full reanalysis only starts after confirmation and submits the full scope', async ({ page }) => {
+  await page.route('**/api/datasets', route => route.fulfill({ json: {
+    datasets: [{ id: '7', name: '测试评论集', permissions: ['view', 'manage_problems', 'run_analysis', 'generate_reports'] }],
+  } }))
+  await page.route('**/api/datasets/7/workflows/current', route => route.fulfill({ json: { job: null } }))
+  const scopes: (string | null)[] = []
+  await page.route(url => url.pathname === '/api/datasets/7/workflows' && url.searchParams.get('scope') === 'all', route => {
+    scopes.push(new URL(route.request().url()).searchParams.get('scope'))
+    return route.fulfill({ status: 202, json: { id: '91' } })
+  })
+  await page.reload()
+  await (await aiAction(page, '全量重新分析')).click()
+  const dialog = page.getByRole('dialog', { name: '全量重新分析', exact: true })
+  await expect(dialog.getByText(/包括已经分析和归类的评论/)).toBeVisible()
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  expect(scopes).toEqual([])
+  await (await aiAction(page, '全量重新分析')).click()
+  await dialog.getByRole('button', { name: '确认全量重新分析' }).click()
+  await expect.poll(() => scopes).toEqual(['all'])
 })
 
 test('praise cards are hidden while their comments remain browsable on mobile', async ({ page }) => {
@@ -722,6 +753,39 @@ test('quality review can label praise without changing business categories', asy
   expect(businessWrites).toEqual([])
 })
 
+test('card review loads linked feedback and saves a human answer without moving it', async ({ page }) => {
+  let reviewed = false
+  await page.route('**/api/datasets/7/classification-runs', route => route.fulfill({ json: { runs: [] } }))
+  await page.route('**/api/datasets/7/problems/3/reviews?*', route => route.fulfill({ json: {
+    items: [{ commentId: '10', content: '快递迟到了', goldKind: reviewed ? 'uncertain' : '',
+      goldProblemId: null, goldTitle: reviewed ? '暂不归类' : '', reviewedAt: reviewed ? '2026-12-02T08:00:00Z' : null }],
+    total: 1, page: 1, limit: 20,
+  } }))
+  await page.route('**/api/datasets/7/problems/3/reviews/10', route => {
+    expect(route.request().method()).toBe('PATCH')
+    expect(route.request().postDataJSON()).toEqual({ kind: 'uncertain' })
+    reviewed = true
+    return route.fulfill({ json: { ok: true } })
+  })
+  const writes: string[] = []
+  page.on('request', request => {
+    if (request.method() !== 'GET' && request.url().includes('/api/datasets/7/')) writes.push(new URL(request.url()).pathname)
+  })
+  await page.goto('/problems?dataset=7&tab=quality')
+  const runPicker = page.getByRole('combobox', { name: 'AI 评估轮次' })
+  const cardPicker = page.getByRole('combobox', { name: '选择待核对的问题卡片' })
+  const [runBox, cardBox] = await Promise.all([runPicker.boundingBox(), cardPicker.boundingBox()])
+  expect(cardBox!.x).toBeLessThan(runBox!.x)
+  expect(Math.abs(cardBox!.y - runBox!.y)).toBeLessThan(2)
+  expect(cardBox!.width).toBeLessThan(runBox!.width)
+  await cardPicker.selectOption('3')
+  await expect(page.getByText('快递迟到了', { exact: true })).toBeVisible()
+  await page.getByRole('combobox', { name: '人工判定归属' }).selectOption('uncertain')
+  await page.getByRole('button', { name: '保存人工答案' }).click()
+  await expect(page.getByText('人工答案：暂不归类', { exact: true })).toBeVisible()
+  expect(writes).toEqual(['/api/datasets/7/problems/3/reviews/10'])
+})
+
 test('view-only employees can inspect quality results but cannot label', async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { user: { ...user, id: '2', role: 'member' }, csrfToken: 'test' } }))
   await page.route('**/api/datasets', route => route.fulfill({ json: { datasets: [{ id: '7', name: '测试评论集', permissions: ['view'] }] } }))
@@ -739,4 +803,41 @@ test('view-only employees can inspect quality results but cannot label', async (
   await expect(page.getByRole('button', { name: '抽取本轮最多 150 条核对样本' })).toHaveCount(0)
   await expect(page.getByLabel('人工标注归属')).toBeDisabled()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+})
+
+test('quality comparison uses the selected dataset and browser model after confirmation', async ({ page }) => {
+  await page.route('**/api/datasets', route => route.fulfill({ json: {
+    datasets: [{ id: '7', name: '测试评论集', permissions: ['view', 'manage_problems', 'run_analysis'] }],
+  } }))
+  await page.route('**/api/datasets/7/classification-runs', route => route.fulfill({ json: { runs: [] } }))
+  await page.route('**/api/datasets/7/classification-comparison/wiki', route => route.fulfill({
+    json: { pages: [{ id: '21', title: '登录闪退 Wiki' }] },
+  }))
+  let requests = 0
+  await page.route('**/api/datasets/7/classification-comparison?*', route => {
+    requests++
+    expect(new URL(route.request().url()).searchParams.get('wikiId')).toBe('21')
+    expect(route.request().postDataJSON()).toMatchObject({ apiKey: 'test-key', model: 'mock', temperature: 0.2 })
+    expect(route.request().headers()['x-csrf-token']).toBe('test')
+    const baseline = { elapsedMs: 1200, requests: 1, failedRequests: 0, valid: 4, correct: 2, usageRequests: 1,
+      usage: { prompt_tokens: 40, completion_tokens: 15, total_tokens: 55 } }
+    const result = { sampleSize: 4, enrichedBatches: 1, wikiTitle: '登录闪退 Wiki', baseline,
+      enhanced: { ...baseline, elapsedMs: 1500, correct: 3, usage: { prompt_tokens: 50, completion_tokens: 15, total_tokens: 65 } } }
+    return route.fulfill({ contentType: 'text/event-stream', body:
+      'data: {"completed":0,"total":2}\n\ndata: ' + JSON.stringify({ result }) + '\n\n' })
+  })
+  await page.goto('/problems?dataset=7&tab=quality')
+  await page.getByLabel('参考 Wiki', { exact: true }).selectOption('21')
+  await page.getByRole('button', { name: '运行真实对照' }).click()
+  const confirmation = page.getByRole('dialog', { name: '运行真实归类对照？' })
+  await expect(confirmation).toBeVisible()
+  await expect(confirmation).toContainText('登录闪退 Wiki')
+  expect(requests).toBe(0)
+  await confirmation.getByRole('button', { name: '开始对照' }).click()
+  await expect(page.getByRole('row', { name: /归类准确率/ })).toContainText('50.0%（2/4）')
+  await expect(page.getByRole('row', { name: /归类准确率/ })).toContainText('75.0%（3/4）')
+  await expect(page.getByRole('row', { name: /归类耗时/ })).toContainText('1.50 秒')
+  await expect(page.getByRole('row', { name: /总 Token/ })).toContainText('65')
+  await expect(page.getByText('本次参考 Wiki：登录闪退 Wiki')).toBeVisible()
+  expect(requests).toBe(1)
 })

@@ -128,10 +128,13 @@ function confirmDiscard() {
   return new Promise<boolean>(resolve => { discardDecision.value = resolve })
 }
 
-function resolveDiscard(allowed: boolean) {
+async function resolveDiscard(allowed: boolean) {
   const resolve = discardDecision.value
   discardDecision.value = null
-  if (allowed) editing.value = false
+  if (allowed) {
+    await nextTick()
+    editing.value = false
+  }
   resolve?.(allowed)
 }
 
@@ -221,6 +224,15 @@ const aiActions = computed(() => [
     run: () => {
       taskOpen.value = true
       workflow.value?.start()
+    },
+  },
+  {
+    label: '全量重新分析',
+    description: workflow.value?.canRun ? '重新分析全部评论，并重新评估已有归类。' : '需要分析、问题处理和报告生成权限。',
+    disabled: !workflow.value?.canStart,
+    run: () => {
+      taskOpen.value = true
+      workflow.value?.startFull()
     },
   },
   {
@@ -458,10 +470,10 @@ watch(workflowActive, (running, previous) => {
                   <X :size="18" />
                 </Button>
                 <div v-else-if="currentDetail && (canHandle || isAdmin)" class="flex max-w-full flex-wrap justify-end gap-2">
-                  <Button v-if="canHandle && !editing && currentDetail.problem.commentCount && !modelError" size="sm" :disabled="interactionBusy" @click="generateTriage"><Sparkles :size="14" />生成研判草稿</Button>
+                  <Button v-if="wikiPanelRef?.canGenerate" size="sm" @click="wikiPanelRef?.generate()">生成 Wiki 草稿</Button>
+                  <Button v-if="canHandle && currentDetail.problem.commentCount && !modelError" size="sm" :disabled="interactionBusy" @click="generateTriage"><Sparkles :size="14" />生成研判草稿</Button>
                   <div class="flex gap-2">
-                    <Button v-if="canHandle && !editing" size="sm" :disabled="interactionBusy" @click="editing = true"><Pencil :size="14" />编辑</Button>
-                    <Button v-else-if="editing" size="sm" :disabled="interactionBusy" @click="closeEditor">退出编辑</Button>
+                    <Button v-if="canHandle" size="sm" :disabled="interactionBusy" @click="editing = true"><Pencil :size="14" />编辑</Button>
                     <Button v-if="isAdmin" size="sm" variant="danger" :disabled="interactionBusy" @click="deleteConfirmation = currentDetail.problem"><Trash2 :size="14" aria-hidden="true" />删除卡片</Button>
                   </div>
                 </div>
@@ -473,7 +485,7 @@ watch(workflowActive, (running, previous) => {
               </div>
             </header>
             <div class="space-y-5 p-4 sm:p-6">
-              <p v-if="error" role="alert" class="rounded-lg border border-red-800 p-3 text-sm text-red-600 dark:text-red-300">{{ error }}</p>
+              <p v-if="error && !editing" role="alert" class="rounded-lg border border-red-800 p-3 text-sm text-red-600 dark:text-red-300">{{ error }}</p>
               <label v-if="showUnassigned && canHandle && cards.length" class="block max-w-xs text-sm text-ink-400">
                 归入问题
                 <Select class="mt-1" :model-value="selectedId" :disabled="interactionBusy" @change="selectAssignmentTarget">
@@ -492,10 +504,12 @@ watch(workflowActive, (running, previous) => {
               :can-handle="canHandle"
               :workflow-active="workflowActive"
               :interaction-busy="interactionBusy"
+              :error="error"
+              @close="closeEditor"
               @save="saveProblem"
               @dismiss-recurrence="dismissRecurrence"
             />
-            <p v-if="!editing && !showUnassigned && currentCard?.recurrenceAt" role="status" class="rounded-lg border border-amber-700/50 p-3 text-sm text-amber-600 dark:text-amber-400">
+            <p v-if="!showUnassigned && currentCard?.recurrenceAt" role="status" class="rounded-lg border border-amber-700/50 p-3 text-sm text-amber-600 dark:text-amber-400">
               修复后出现新增同类负面反馈，请核查。
               <Button size="sm" v-if="currentCard.recurrenceCommentId" :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: currentCard.recurrenceCommentId } }">查看证据</Button>
             </p>

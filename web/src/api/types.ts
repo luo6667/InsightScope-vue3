@@ -148,17 +148,6 @@ export interface AlertContext {
   }[]
 }
 
-export interface AnalysisJob {
-  id: string
-  datasetId: string
-  status: 'pending' | 'running' | 'paused' | 'done' | 'failed'
-  total: number
-  processed: number
-  failed: number
-  concurrency: number
-  createdAt: string
-}
-
 export interface AlertRule {
   id: string
   datasetId: string

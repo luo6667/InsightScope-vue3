@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useTimeoutFn } from '@vueuse/core'
 import { MessageSquare, Search, SlidersHorizontal } from 'lucide-vue-next'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 
 import type { ProblemCard, ProblemStatus } from '@/api/types'
 import { Badge, Button, Card, Input, Select } from '@/components/ui'
 import type { SessionUser } from '@/lib/auth'
+import { SEARCH_DEBOUNCE_MS } from '@/lib/constants'
 
 import { memberName, problemPriorityLabels, problemStatusLabels } from './types'
 
@@ -18,12 +20,19 @@ defineEmits<{ selectCard: [id: string] }>()
 const showSearch = ref(false)
 const showFilter = ref(false)
 const search = ref('')
+const keyword = ref('')
 const status = ref<ProblemStatus | ''>('')
 const searchField = ref<HTMLElement | null>(null)
-const visibleCards = computed(() => {
-  const query = search.value.trim().toLocaleLowerCase()
-  return props.cards.filter(card => (!status.value || card.status === status.value) && card.title.toLocaleLowerCase().includes(query))
+const { start: scheduleSearch, stop: cancelSearch } = useTimeoutFn((value: string) => {
+  keyword.value = value
+}, SEARCH_DEBOUNCE_MS, { immediate: false })
+watch(() => search.value.trim().toLocaleLowerCase(), (value) => {
+  if (value === keyword.value) cancelSearch()
+  else scheduleSearch(value)
 })
+const visibleCards = computed(() => props.cards.filter(card =>
+  (!status.value || card.status === status.value) && card.title.toLocaleLowerCase().includes(keyword.value),
+))
 
 async function toggleSearch() {
   showSearch.value = !showSearch.value

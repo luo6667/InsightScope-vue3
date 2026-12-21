@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 
 import { getProblem } from '@/api/api'
 import type { ProblemComment } from '@/api/types'
@@ -9,7 +9,6 @@ import { errMsg } from '@/lib/errors'
 import { useSettingsStore } from '@/stores/settings'
 
 const props = defineProps<{ datasetId: string; problemId: string; disabled: boolean }>()
-const note = defineModel<string>({ required: true })
 const settings = useSettingsStore()
 const busy = ref(false)
 const error = ref('')
@@ -38,7 +37,7 @@ watch(() => props.disabled, disabled => {
   if (disabled) cancelRequest()
 })
 onUnmounted(cancelRequest)
-defineExpose({ generate })
+defineExpose({ generate, hasDraft: computed(() => Boolean(draft.value.trim())) })
 
 async function generate() {
   if (props.disabled || busy.value) return
@@ -79,13 +78,14 @@ async function generate() {
     if (!sources.length) throw new Error('草稿缺少可核对的原文引用，请重试。')
     const questions = draftText(result?.questions) || '待人工补充'
     const nextStep = draftText(result?.nextStep) || '待人工补充'
-    evidence.value = sources
-    draft.value = [
+    const generated = [
       '用户遇到什么：' + summary,
       '原文依据：' + sources.map(source => '#' + source.id).join('、'),
       '还需要核实什么：' + questions,
       '建议下一步：' + nextStep,
     ].join('\n')
+    evidence.value = sources
+    draft.value = generated
   } catch (cause) {
     if (!request.signal.aborted) {
       error.value = cause instanceof SyntaxError ? 'AI 返回格式不完整，请重试。' : errMsg(cause)
@@ -95,18 +95,6 @@ async function generate() {
   }
 }
 
-function appendToNote() {
-  if (props.disabled || busy.value || !draft.value.trim()) return
-  const combined = [note.value.trim(), draft.value.trim()].filter(Boolean).join('\n\n')
-  if ([...combined].length > 2000) {
-    error.value = '草稿与已有备注合计超过 2000 字，请精简后再追加。'
-    return
-  }
-  note.value = combined
-  draft.value = ''
-  evidence.value = []
-  error.value = ''
-}
 </script>
 
 <template>
@@ -115,26 +103,27 @@ function appendToNote() {
     <p v-if="busy" role="status" class="text-xs text-ink-400">正在生成研判草稿…</p>
     <p v-if="error" role="alert" class="text-xs text-red-600 dark:text-red-400">{{ error }}</p>
     <template v-if="draft || evidence.length">
-      <label class="w-full text-xs text-ink-400">
-        研判草稿
-        <Textarea v-model="draft" class="mt-1" :rows="5" />
-      </label>
-      <ul class="w-full space-y-1 break-words text-xs text-ink-400">
-        <li v-for="source in evidence" :key="source.id">
-          <Button size="sm"
-            :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: source.id } }"
-            target="_blank"
-            rel="noopener noreferrer"
-          >评论 #{{ source.id }}</Button>
-          · {{ source.content.slice(0, 140) }}
-        </li>
-      </ul>
-      <div class="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" :disabled="disabled || busy || !draft.trim()" @click="appendToNote">
-          追加到处理备注
-        </Button>
-        <Button size="sm" variant="ghost" @click="draft = ''; evidence = []; error = ''">清除草稿</Button>
+      <div class="grid w-full gap-4 rounded-xl border border-ink-800 p-3 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <label class="min-w-0 text-sm font-medium">
+          研判草稿
+          <Textarea v-model="draft" class="mt-2 min-h-40 resize-none [field-sizing:content]" :rows="7" />
+        </label>
+        <section v-if="evidence.length" aria-label="引用评论" class="min-w-0">
+          <h3 class="text-sm font-medium">引用评论（{{ evidence.length }}）</h3>
+          <ul class="mt-2 divide-y divide-ink-800 rounded-lg border border-ink-800">
+            <li v-for="source in evidence" :key="source.id" class="px-3 py-2">
+              <RouterLink
+                :to="{ name: 'data', query: { tab: 'comments', dataset: datasetId, comment: source.id } }"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-xs font-medium text-accent-600 underline-offset-2 hover:underline dark:text-accent-400"
+              >评论 #{{ source.id }}</RouterLink>
+              <p class="mt-1 break-words text-xs leading-5 text-ink-400">{{ source.content.slice(0, 140) }}</p>
+            </li>
+          </ul>
+        </section>
       </div>
+      <Button size="sm" variant="ghost" @click="draft = ''; evidence = []; error = ''">清除草稿</Button>
     </template>
   </section>
 </template>

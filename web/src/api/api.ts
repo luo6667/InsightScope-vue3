@@ -3,7 +3,7 @@
  *
  * 页面 / hooks 不直接碰 axios，只 import 这里具名导出的函数（如 listDatasets()）。
  * 好处：后端接口地址或参数变了只改这一处；返回类型从 api/types.ts 对齐。
- * 按业务分块：数据集 / 定时抓取 / 评论与统计 / 报告 / 场景 / 分析任务 / 模拟器 / 告警。
+ * 按业务分块：数据集 / 定时抓取 / 评论与统计 / 报告 / 场景 / 模拟器 / 告警。
  */
 import { downloadUrl } from '../lib/download'
 import { del, get, http, patch, post } from './client'
@@ -11,7 +11,6 @@ import type {
   Alert,
   AlertContext,
   AlertRule,
-  AnalysisJob,
   CommentRow,
   DatasetInfo,
   DatasetReport,
@@ -167,25 +166,6 @@ export async function exportComments(datasetId: string, format: 'csv' | 'json'):
 export const listScenarios = () =>
   get<{ scenarios: ScenarioInfo[] }>('/scenarios').then((r) => r.scenarios)
 
-// 分析任务
-export const startAnalysis = (
-  datasetId: string,
-  cfg: {
-    apiKey: string
-    baseUrl: string
-    model: string
-    temperature: number
-    concurrency?: number
-  },
-) => post<{ job: AnalysisJob }>(`/datasets/${datasetId}/analysis`, cfg).then((r) => r.job)
-export const getJob = (datasetId: string) =>
-  get<{ job: AnalysisJob | null }>(`/datasets/${datasetId}/analysis`).then((r) => r.job)
-export const pauseAnalysis = (datasetId: string) => post(`/datasets/${datasetId}/analysis/pause`)
-export const resumeAnalysis = (datasetId: string) => post(`/datasets/${datasetId}/analysis/resume`)
-export const cancelAnalysis = (datasetId: string) => post(`/datasets/${datasetId}/analysis/cancel`)
-export const resetAnalysis = (datasetId: string) =>
-  post<{ ok: boolean; reset: number }>(`/datasets/${datasetId}/analysis/reset`)
-
 // 告警
 export const listRules = (datasetId?: string) =>
   get<{ rules: AlertRule[] }>('/alerts/rules', { datasetId }).then((r) => r.rules)
@@ -201,6 +181,6 @@ export const updateRule = (id: string, body: Partial<AlertRule>) =>
   patch<{ ok: boolean }>(`/alerts/rules/${id}`, body)
 export const deleteRule = (id: string) => del<{ ok: boolean }>(`/alerts/rules/${id}`)
 export const listAlerts = (datasetId?: string) =>
-  get<{ alerts: Alert[] }>('/alerts', { datasetId }).then((r) => r.alerts)
+  get<{ alerts: Alert[]; unacknowledgedCount?: number }>('/alerts', { datasetId })
 export const getAlertContext = (id: string) => get<AlertContext>(`/alerts/${id}/context`)
 export const ackAlert = (id: string) => patch<{ ok: boolean }>(`/alerts/${id}/ack`)

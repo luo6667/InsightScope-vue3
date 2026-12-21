@@ -6,15 +6,13 @@
 
 /** 告警记录轮询间隔 */
 export const ALERTS_POLL_MS = 5000
-/** 分析任务进行中（pending/running/paused）的轮询间隔 */
-export const ANALYSIS_JOB_POLL_MS = 3000
 /**
  * 评论无限滚动每页条数。
  * 后端 limit 上限是 100，这里取 50：
  * 配合虚拟滚动，每页 50 条只增量渲染可视区的十几项，一次请求的体量也够小。
  */
 export const COMMENTS_PAGE_SIZE = 50
-/** 评论搜索防抖时长：输入停顿 400ms 才把关键词下推到服务端 */
-export const COMMENTS_SEARCH_DEBOUNCE_MS = 400
+/** 文本搜索在停止输入后应用筛选的等待时间 */
+export const SEARCH_DEBOUNCE_MS = 500
 /** 舆情报告历史：旧版 localStorage key */
 export const REPORT_HISTORY_KEY = 'insight-reports'

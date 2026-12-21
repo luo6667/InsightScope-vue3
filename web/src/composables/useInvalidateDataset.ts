@@ -21,8 +21,6 @@ export function useInvalidateDataset() {
     stats: (datasetId: string) => invalidate(queryKeys.statsAll(datasetId)),
     /** 某数据集的评论列表（所有分页 / 筛选组合） */
     comments: (datasetId: string) => invalidate(queryKeys.commentsAll(datasetId)),
-    /** 最新分析任务 */
-    job: (datasetId: string) => invalidate(queryKeys.job(datasetId)),
     /** 告警规则 */
     rules: (datasetId: string) => invalidate(queryKeys.rules(datasetId)),
     /** 告警记录 */
