@@ -122,16 +122,24 @@ func env(name, fallback string) string {
 }
 
 func seed(rows []sample, effective time.Time) error {
-	dsn := (&mysqlDriver.Config{User: env("MYSQL_USER", "root"), Passwd: env("MYSQL_PASSWORD", "1234"), Net: "tcp",
-		Addr: env("MYSQL_HOST", "127.0.0.1") + ":" + env("MYSQL_PORT", "3306"), DBName: env("MYSQL_DATABASE", "plfx"),
-		ParseTime: true, Params: map[string]string{"charset": "utf8mb4"}}).FormatDSN()
-	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
+	db, err := demoDB()
 	if err != nil {
 		return err
 	}
 	if !db.Migrator().HasColumn("problem_cards", "effectiveAt") {
 		return fmt.Errorf("请先运行 go run ./cmd/migrate")
 	}
+	return seedAfterSales(db, rows, effective)
+}
+
+func demoDB() (*gorm.DB, error) {
+	dsn := (&mysqlDriver.Config{User: env("MYSQL_USER", "root"), Passwd: env("MYSQL_PASSWORD", "1234"), Net: "tcp",
+		Addr: env("MYSQL_HOST", "127.0.0.1") + ":" + env("MYSQL_PORT", "3306"), DBName: env("MYSQL_DATABASE", "plfx"),
+		ParseTime: true, Params: map[string]string{"charset": "utf8mb4"}}).FormatDSN()
+	return gorm.Open(mysql.Open(dsn), &gorm.Config{})
+}
+
+func seedAfterSales(db *gorm.DB, rows []sample, effective time.Time) error {
 	var existing int64
 	if err := db.Model(&data.Dataset{}).Where("name = ? AND type = ?", demoName, "synthetic").Count(&existing).Error; err != nil {
 		return err
@@ -194,7 +202,28 @@ func seed(rows []sample, effective time.Time) error {
 func main() {
 	directory := flag.String("out", filepath.Join("demo-data", "after-sales"), "CSV 输出目录")
 	seedDB := flag.Bool("seed", false, "同时写入 MySQL 合成案例")
+	portfolio := flag.Bool("portfolio", false, "生成作品集专用 CSV，配合 -seed 写入已分类案例")
 	flag.Parse()
+	if *portfolio {
+		if *directory == filepath.Join("demo-data", "after-sales") {
+			*directory = filepath.Join("..", "docs", "yanshi", "data")
+		}
+		if err := writePortfolio(*directory); err != nil {
+			log.Fatal(err)
+		}
+		if *seedDB {
+			db, err := demoDB()
+			if err != nil {
+				log.Fatal(err)
+			}
+			id, err := seedPortfolio(db)
+			if err != nil {
+				log.Fatal(err)
+			}
+			fmt.Printf("作品集合成数据集：%s，打开 /problems?dataset=%s 或 /wiki?dataset=%s\n", id, id, id)
+		}
+		return
+	}
 	rows, effective := examples()
 	if len(rows) != 1500 {
 		log.Fatalf("生成数量错误：%d", len(rows))

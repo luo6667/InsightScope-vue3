@@ -53,6 +53,7 @@ const visibleDatasets = computed(() =>
   props.datasetId ? datasets.value?.filter((row) => row.id === props.datasetId) : datasets.value,
 )
 const selectedDataset = computed(() => visibleDatasets.value?.length === 1 ? visibleDatasets.value[0] : undefined)
+const showsImportHistory = computed(() => selectedDataset.value?.type === 'imported' || selectedDataset.value?.type === 'synthetic')
 const canReadHistory = computed(() => isAdmin || selectedDataset.value?.permissions?.includes('append_import'))
 
 const del = useMutation({
@@ -223,9 +224,9 @@ const exportDataset = async (id: string) => {
         <Card class="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
           <h2 class="flex items-center gap-2 text-base font-semibold text-ink-100">
             <History :size="17" aria-hidden="true" class="text-accent-600 dark:text-accent-400" />
-            {{ selectedDataset.type === 'imported' ? '最近导入' : selectedDataset.type === 'feed' ? '最近抓取' : '数据来源' }}
+            {{ showsImportHistory ? '最近导入' : selectedDataset.type === 'feed' ? '最近抓取' : '数据来源' }}
           </h2>
-          <template v-if="selectedDataset.type === 'imported'">
+          <template v-if="showsImportHistory">
             <ImportBatchHistory v-if="canReadHistory" :dataset-id="selectedDataset.id" :limit="3" />
             <p v-else class="rounded-lg bg-ink-850 p-3 text-sm text-ink-400">当前账号没有查看导入记录的权限。</p>
             <div v-if="canReadHistory" class="mt-auto flex justify-end">
