@@ -34,7 +34,6 @@ type replayState struct {
 	Mean          float64              `json:"mean"`
 	M2            float64              `json:"m2"`
 	Cooldowns     map[string]time.Time `json:"cooldowns"`
-	Keywords      map[uint64]string    `json:"keywords"`
 	AlertCount    int                  `json:"alertCount"`
 	Alerts        []replayAlert        `json:"alerts"`
 	Comments      []replayComment      `json:"comments"`
@@ -116,14 +115,11 @@ func (state *replayState) advance(comment replayComment, rules []data.AlertRule,
 	if state.Cooldowns == nil {
 		state.Cooldowns = map[string]time.Time{}
 	}
-	if state.Keywords == nil {
-		state.Keywords = map[uint64]string{}
-	}
-	emit := func(kind, severity, message string) {
-		if previous, ok := state.Cooldowns[kind]; ok && comment.Timestamp.Sub(previous) < time.Minute {
+	emit := func(key, kind, severity, message string) {
+		if previous, ok := state.Cooldowns[key]; ok && comment.Timestamp.Sub(previous) < time.Minute {
 			return
 		}
-		state.Cooldowns[kind] = comment.Timestamp
+		state.Cooldowns[key] = comment.Timestamp
 		state.AlertCount++
 		alert := replayAlert{ID: fmt.Sprintf("%s-%d", generation, state.AlertCount), Type: kind, Severity: severity, Message: message, TriggeredAt: comment.Timestamp}
 		state.Alerts = append([]replayAlert{alert}, state.Alerts...)
@@ -138,7 +134,7 @@ func (state *replayState) advance(comment replayComment, rules []data.AlertRule,
 			if len(rules) > 0 && ordinal >= 21 && state.Samples >= 4 {
 				deviation := math.Sqrt(state.M2 / float64(state.Samples))
 				if deviation > 1e-6 && value > state.Mean && (value-state.Mean)/deviation >= 2 {
-					emit("negativity", "critical", fmt.Sprintf("模拟负面率异常突增：当前 %.0f%%，基线 %.0f%%", value*100, state.Mean*100))
+					emit("negativity", "negativity", "critical", fmt.Sprintf("模拟负面率异常突增：当前 %.0f%%，基线 %.0f%%", value*100, state.Mean*100))
 				}
 			}
 			state.Samples++
@@ -152,7 +148,7 @@ func (state *replayState) advance(comment replayComment, rules []data.AlertRule,
 		switch rule.Type {
 		case "negativity":
 			if valid >= 5 && float64(negative)/float64(valid) >= rule.Threshold/100 {
-				emit("negativity", "warning", fmt.Sprintf("模拟负面率超过阈值 %.0f%%：当前 %.0f%%", rule.Threshold, float64(negative)*100/float64(valid)))
+				emit("negativity", "negativity", "warning", fmt.Sprintf("模拟负面率超过阈值 %.0f%%：当前 %.0f%%（%d 条已分析）", rule.Threshold, float64(negative)*100/float64(valid), valid))
 			}
 		case "keyword":
 			if rule.Keyword == "" {
@@ -163,10 +159,7 @@ func (state *replayState) advance(comment replayComment, rules []data.AlertRule,
 				if len(text) > 40 {
 					text = text[:40]
 				}
-				state.Keywords[rule.ID] = string(text)
-			}
-			if hit, ok := state.Keywords[rule.ID]; ok {
-				emit("keyword", "info", fmt.Sprintf("模拟检测到敏感关键词「%s」：%s", rule.Keyword, hit))
+				emit("keyword:"+rule.Keyword, "keyword", "info", fmt.Sprintf("模拟检测到敏感关键词「%s」：%s", rule.Keyword, string(text)))
 			}
 		case "volume":
 			count := volumes[rule.ID]
@@ -175,7 +168,7 @@ func (state *replayState) advance(comment replayComment, rules []data.AlertRule,
 				minutes = 10
 			}
 			if float64(count) >= rule.Threshold {
-				emit("volume", "warning", fmt.Sprintf("模拟最近 %d 分钟流入 %d 条（阈值 %.0f）", minutes, count, rule.Threshold))
+				emit("volume", "volume", "warning", fmt.Sprintf("模拟最近 %d 分钟流入 %d 条（阈值 %.0f）", minutes, count, rule.Threshold))
 			}
 		}
 	}
