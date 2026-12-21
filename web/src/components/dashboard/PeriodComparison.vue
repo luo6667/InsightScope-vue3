@@ -128,13 +128,13 @@ watch(
       <template #extra><span class="text-xs text-ink-400">两个时间段的评论情况对比</span></template>
     </CardHeader>
     <div class="space-y-4 p-4">
-      <div class="flex flex-wrap items-center gap-3">
+      <div class="flex flex-wrap items-end gap-3">
         <label class="text-xs text-ink-300"
           >问题类型筛选
           <Select
             v-model="selectedId"
             aria-label="问题类型筛选"
-            class="mt-1 min-w-44"
+            class="mt-1 block min-w-44"
             :disabled="problemsFetching"
           >
             <option value="">整个评论集</option>
@@ -146,7 +146,6 @@ watch(
         </label>
         <Button
           v-if="selectedId || problemsError"
-          size="sm"
           :disabled="problemsFetching || comparisonFetching"
           @click="refresh"
           >刷新对比</Button

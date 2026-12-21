@@ -3,7 +3,6 @@ import type { MaybeRefOrGetter } from 'vue'
 import { computed, toValue } from 'vue'
 
 import {
-  getJob,
   getStats,
   listAlerts,
   listComments,
@@ -11,7 +10,7 @@ import {
   listRules,
 } from '@/api/api'
 import { queryKeys } from '@/api/queryKeys'
-import { ALERTS_POLL_MS, ANALYSIS_JOB_POLL_MS, COMMENTS_PAGE_SIZE } from '@/lib/constants'
+import { ALERTS_POLL_MS, COMMENTS_PAGE_SIZE } from '@/lib/constants'
 
 /**
  * 📘 composables/useData.ts —— 数据请求组合式函数（技术栈：@tanstack/vue-query）
@@ -47,21 +46,6 @@ export function useComments(datasetId: MaybeRefOrGetter<string>, params?: Params
   })
 }
 
-/** 最新分析任务（running/pending/paused 时轮询） */
-export function useAnalysisJob(datasetId: MaybeRefOrGetter<string>) {
-  return useQuery({
-    queryKey: computed(() => queryKeys.job(toValue(datasetId))),
-    queryFn: () => getJob(toValue(datasetId)),
-    enabled: computed(() => !!toValue(datasetId)),
-    refetchInterval: (query) => {
-      const j = query.state.data as { status?: string } | null
-      return j && ['running', 'pending', 'paused'].includes(j.status ?? '')
-        ? ANALYSIS_JOB_POLL_MS
-        : false
-    },
-  })
-}
-
 /** 告警规则列表 */
 export function useAlertRules(datasetId: MaybeRefOrGetter<string>) {
   return useQuery({
@@ -73,12 +57,15 @@ export function useAlertRules(datasetId: MaybeRefOrGetter<string>) {
 
 /** 告警记录列表（定期轮询） */
 export function useAlerts(datasetId: MaybeRefOrGetter<string>) {
-  return useQuery({
+  const { data } = useQuery({
     queryKey: computed(() => queryKeys.alerts(toValue(datasetId))),
-    queryFn: () => listAlerts(toValue(datasetId)),
+    queryFn: ({ queryKey: [, id] }) => listAlerts(id),
     enabled: computed(() => !!toValue(datasetId)),
     refetchInterval: ALERTS_POLL_MS,
   })
+  const alerts = computed(() => data.value?.alerts ?? [])
+  const unacknowledged = computed(() => data.value?.unacknowledgedCount ?? alerts.value.filter(alert => !alert.acknowledged).length)
+  return { alerts, unacknowledged }
 }
 
 /**

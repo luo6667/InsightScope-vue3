@@ -623,6 +623,27 @@ test('comments keep server filtering, paging, and virtual scrolling in the data 
   await expect(pageSize).toBeInViewport()
   await expect(page.getByRole('button', { name: /筛选后的物流评论/ })).toBeInViewport()
   await expect.poll(scrollState).toEqual({ overflow: 0, scrollY: 0 })
+  const cleared = page.waitForRequest((request) => {
+    const url = new URL(request.url())
+    return url.pathname.endsWith('/7/comments') && !url.searchParams.has('q') &&
+      url.searchParams.get('sentiment') === 'neg' && url.searchParams.get('page') === '1'
+  })
+  await page.getByRole('button', { name: '清空评论搜索' }).click()
+  await cleared
+  await expect(search).toHaveValue('')
+  await expect(page.getByLabel('情感筛选')).toHaveValue('neg')
+  await expect(page.getByRole('button', { name: /^测试评论 1 / })).toBeVisible()
+  const reset = page.getByRole('button', { name: '重置', exact: true })
+  await reset.click()
+  await expect(search).toHaveValue('')
+  await expect(page.getByLabel('情感筛选')).toHaveValue('')
+  await expect(pageSize).toHaveValue('50')
+  await expect(page.getByRole('button', { name: /^测试评论 1 / })).toBeVisible()
+  await page.getByRole('button', { name: '下一页' }).click()
+  await expect(page.getByRole('button', { name: /^测试评论 51 / })).toBeVisible()
+  await reset.click()
+  await expect(page.getByRole('button', { name: /^测试评论 1 / })).toBeVisible()
+  await expect(reset).toBeDisabled()
 })
 
 test('a completed CSV batch can start analysis and reopen the same task on the problem page', async ({
@@ -694,6 +715,9 @@ test('a completed CSV batch can start analysis and reopen the same task on the p
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/data?tab=import&dataset=7')
   await page.getByRole('button', { name: '#42 succeeded' }).click()
+  await expect(page.getByRole('button', { name: '全量重新分析', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '仅分析情感、主题与关键词' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '清空分析结果' })).toHaveCount(0)
   await page.getByRole('button', { name: '一键自动分析', exact: true }).click()
   await page
     .getByRole('dialog', { name: '启动一键 AI 自动分析' })

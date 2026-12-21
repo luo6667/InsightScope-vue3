@@ -8,8 +8,9 @@
  * 搜索和筛选下推服务端；页码与每页条数进入查询键，切换条件时回到第一页。
  * 每次只请求当前页，页内继续用虚拟列表渲染。
  */
+import { useTimeoutFn } from '@vueuse/core'
 import { ChevronLeft, ChevronRight, Loader2, MessageSquare, Search, X } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { getComment } from '@/api/api'
@@ -28,7 +29,7 @@ import {
 import VirtualList from '@/components/VirtualList.vue'
 import { useComments } from '@/composables/useData'
 import { useInvalidateDataset } from '@/composables/useInvalidateDataset'
-import { COMMENTS_SEARCH_DEBOUNCE_MS } from '@/lib/constants'
+import { SEARCH_DEBOUNCE_MS } from '@/lib/constants'
 import { formatTime } from '@/lib/format'
 
 /** 单条评论行的固定高度（虚拟滚动需要预先知道高度才能算总高与滚动位置） */
@@ -45,16 +46,13 @@ const sentiment = ref<'' | Sentiment>('')
 const page = ref(1)
 const pageSize = ref(20)
 
-// 搜索防抖：输入停顿 COMMENTS_SEARCH_DEBOUNCE_MS 后才更新 keyword（keyword 决定 queryKey）
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
-watch(searchInput, (v) => {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => {
-    keyword.value = v.trim()
-  }, COMMENTS_SEARCH_DEBOUNCE_MS)
-})
-onBeforeUnmount(() => {
-  if (debounceTimer) clearTimeout(debounceTimer)
+const { start: scheduleSearch, stop: cancelSearch } = useTimeoutFn((value: string) => {
+  page.value = 1
+  keyword.value = value
+}, SEARCH_DEBOUNCE_MS, { immediate: false })
+watch(() => searchInput.value.trim(), (value) => {
+  if (value === keyword.value) cancelSearch()
+  else scheduleSearch(value)
 })
 
 // 筛选条件：作为「下推到服务端的参数」传给后端（q / sentiment）
@@ -112,12 +110,14 @@ const handleSaved = () => {
   invalidate.stats(datasetId.value)
 }
 
-const clearFilters = () => {
+const resetFilters = () => {
+  cancelSearch()
   searchInput.value = ''
   keyword.value = ''
   sentiment.value = ''
+  page.value = 1
 }
-const hasFilter = computed(() => !!keyword.value || !!sentiment.value)
+const canReset = computed(() => !!searchInput.value || !!keyword.value || !!sentiment.value || page.value > 1)
 </script>
 
 <template>
@@ -146,21 +146,23 @@ const hasFilter = computed(() => !!keyword.value || !!sentiment.value)
           />
           <button
             v-if="searchInput"
+            type="button"
+            aria-label="清空评论搜索"
             class="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-500 transition-colors hover:text-ink-200"
             @click="searchInput = ''"
           >
             <X :size="14" />
           </button>
         </div>
-        <div class="w-36 shrink-0">
-          <Select v-model="sentiment">
+        <div class="w-24 shrink-0">
+          <Select v-model="sentiment" aria-label="情感筛选">
             <option value="">全部情感</option>
             <option v-for="(v, k) in SENTIMENT" :key="k" :value="k">{{ v.label }}</option>
           </Select>
         </div>
-        <Button v-if="hasFilter" variant="ghost" size="sm" @click="clearFilters">
+        <Button type="button" variant="outline" size="sm" :disabled="!canReset" @click="resetFilters">
           <X :size="13" />
-          清除筛选
+          重置
         </Button>
         <div v-if="!isLoading" class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>
