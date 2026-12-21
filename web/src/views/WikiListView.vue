@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useMutation, useQuery } from '@tanstack/vue-query'
+import { useTimeoutFn } from '@vueuse/core'
 import { BookOpen } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -16,10 +17,15 @@ import {
   Select,
   Skeleton,
 } from '@/components/ui'
+import { useCurrentDataset } from '@/composables/useCurrentDataset'
+import { useDatasets } from '@/composables/useData'
 import { useWikiEmbedding } from '@/composables/useWikiEmbedding'
+import { SEARCH_DEBOUNCE_MS } from '@/lib/constants'
 
 const route = useRoute()
 const router = useRouter()
+const { datasetId, setDatasetId } = useCurrentDataset({ resetPage: true })
+const { data: datasets } = useDatasets()
 const {
   ready: embeddingReady,
   isPending: embeddingPending,
@@ -27,15 +33,26 @@ const {
 } = useWikiEmbedding()
 const queryText = (key: string) => (typeof route.query[key] === 'string' ? route.query[key] : '')
 const filters = computed(() => ({
-  status: queryText('status') || 'published',
+  status: queryText('status') || 'all',
+  dataset: datasetId.value,
   keyword: queryText('keyword'),
   tag: queryText('tag'),
   module: queryText('module'),
   page: queryText('page') || '1',
 }))
+const canSearchSemantically = computed(() => Boolean(datasetId.value) && ['all', 'published'].includes(filters.value.status))
 const keyword = ref('')
 const tag = ref('')
 const module = ref('')
+const searchText = computed(() => ({
+  keyword: keyword.value.trim(),
+  tag: tag.value.trim(),
+  module: module.value.trim(),
+}))
+const { start: scheduleSearch, stop: cancelScheduledSearch } = useTimeoutFn(
+  () => search(), SEARCH_DEBOUNCE_MS, { immediate: false },
+)
+
 const semantic = useMutation({
   mutationFn: () =>
     searchWikiSemantically(
@@ -43,13 +60,14 @@ const semantic = useMutation({
       tag.value.trim(),
       module.value.trim(),
       embeddingConfig(),
+      filters.value.dataset,
     ),
 })
 const { data: semanticResults, isPending: semanticPending, error: semanticError } = semantic
-watch([keyword, tag, module], () => semantic.reset())
 watch(
   filters,
   (value) => {
+    cancelScheduledSearch()
     semantic.reset()
     keyword.value = value.keyword || ''
     tag.value = value.tag || ''
@@ -57,25 +75,42 @@ watch(
   },
   { immediate: true },
 )
+watch([keyword, tag, module], () => {
+  cancelScheduledSearch()
+  semantic.reset()
+  const text = searchText.value
+  if (text.keyword === filters.value.keyword && text.tag === filters.value.tag && text.module === filters.value.module) return
+  scheduleSearch()
+})
 const { data, isPending, error } = useQuery({
+  enabled: computed(() => Boolean(datasetId.value)),
   queryKey: computed(() => queryKeys.wikiList(filters.value)),
   queryFn: () => listWiki(filters.value),
 })
 
-function search() {
+function search(status = filters.value.status) {
+  cancelScheduledSearch()
   semantic.reset()
+  const text = searchText.value
   void router.push({
     query: {
-      status: filters.value.status,
-      keyword: keyword.value.trim() || undefined,
-      tag: tag.value.trim() || undefined,
-      module: module.value.trim() || undefined,
+      status: status === 'all' ? undefined : status,
+      dataset: datasetId.value || undefined,
+      keyword: text.keyword || undefined,
+      tag: text.tag || undefined,
+      module: text.module || undefined,
     },
   })
 }
 function changeStatus(event: Event) {
-  const status = (event.target as HTMLSelectElement).value
-  void router.push({ query: { ...filters.value, status, page: undefined } })
+  search((event.target as HTMLSelectElement).value)
+}
+function changeDataset(event: Event) {
+  void setDatasetId((event.target as HTMLSelectElement).value)
+}
+function runSemanticSearch() {
+  cancelScheduledSearch()
+  semantic.mutate()
 }
 </script>
 
@@ -84,22 +119,35 @@ function changeStatus(event: Event) {
     <PageHeader title="知识 Wiki" desc="查找已处置问题的症状、修复记录和标准回复">
       <template #extra>
         <Button
-          :to="{ name: 'wiki', query: { status: 'draft' } }"
+          class="shrink-0"
+          :to="datasetId ? { name: 'wiki', query: { status: 'draft', dataset: datasetId } } : undefined"
+          :disabled="!datasetId"
         >
           待审核{{ data ? ` (${data.draftCount})` : '' }}
         </Button>
+        <Select
+          aria-label="数据集"
+          :model-value="datasetId"
+          class="h-9 w-36 sm:w-44"
+          @change="changeDataset"
+        >
+          <option value="">全部数据集</option>
+          <option v-for="dataset in datasets" :key="dataset.id" :value="dataset.id">
+            {{ dataset.name }}
+          </option>
+        </Select>
       </template>
     </PageHeader>
     <Card class="p-4">
       <form
         class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr_auto]"
-        @submit.prevent="search"
+        @submit.prevent="search()"
       >
         <label class="min-w-0 text-xs text-ink-400"
           >搜索 Wiki<Input
             v-model="keyword"
             class="mt-1 w-full"
-            placeholder="标题、症状、根因、临时方案"
+            placeholder="搜索标题、正文、版本等"
         /></label>
         <label class="min-w-0 text-xs text-ink-400"
           >标签<Input v-model="tag" class="mt-1 w-full" placeholder="输入标签"
@@ -108,31 +156,33 @@ function changeStatus(event: Event) {
           >模块<Input v-model="module" class="mt-1 w-full" placeholder="输入模块"
         /></label>
         <label class="min-w-0 text-xs text-ink-400"
-          >状态<Select :model-value="filters.status" class="mt-1 w-full" @change="changeStatus">
-            <option v-for="(label, value) in wikiStatusLabels" :key="value" :value="value">
-              {{ label }}
+          >状态<Select aria-label="状态" :model-value="filters.status" class="mt-1 w-full" @change="changeStatus">
+            <option value="all">全部</option>
+            <option v-for="status in (['published', 'draft', 'archived'] as const)" :key="status" :value="status">
+              {{ wikiStatusLabels[status] }}
             </option>
           </Select></label
         >
         <div class="flex flex-wrap gap-2">
           <Button type="submit">搜索</Button>
           <Button
-            v-if="filters.status === 'published' && !embeddingPending && embeddingReady"
+            v-if="canSearchSemantically && !embeddingPending && embeddingReady"
             type="button"
             variant="outline"
             :disabled="!keyword.trim() || semanticPending"
-            @click="semantic.mutate()"
+            @click="runSemanticSearch"
             >语义搜索</Button
           >
         </div>
       </form>
       <Button size="sm"
-        v-if="filters.status === 'published' && !embeddingPending && !embeddingReady"
+        v-if="canSearchSemantically && !embeddingPending && !embeddingReady"
         to="/settings"
         class="mt-2"
         >配置语义搜索的向量模型</Button>
     </Card>
-    <Skeleton v-if="semanticPending" class="h-36 w-full rounded-xl" />
+    <EmptyState v-if="!datasetId" title="选择数据集以查看知识页" />
+    <Skeleton v-else-if="semanticPending" class="h-36 w-full rounded-xl" />
     <Card v-else-if="semanticResults" class="space-y-3 p-4">
       <h2 class="font-medium text-ink-100">语义搜索结果</h2>
       <p v-if="semanticResults.limited" class="text-xs text-ink-400">
@@ -161,26 +211,61 @@ function changeStatus(event: Event) {
     >
       <template #icon><BookOpen :size="24" /></template>
       <template #action
-        ><Button size="sm" to="/problems"
+        ><Button size="sm" :to="{ name: 'problems', query: { dataset: datasetId } }"
           >前往问题处理</Button></template
       >
     </EmptyState>
     <template v-else>
       <div class="grid gap-3 xl:grid-cols-2">
-        <Card v-for="page in data.pages" :key="page.id" class="flex min-w-0 flex-col gap-3 p-4">
+        <Card v-for="page in data.pages" :key="page.id" class="@container flex min-w-0 flex-col gap-3 p-4">
           <div class="flex items-start justify-between gap-3">
-            <h2 class="min-w-0 break-words font-medium text-ink-100">{{ page.title || '未命名草稿' }}</h2>
+            <div class="min-w-0">
+              <h2 class="wrap-anywhere text-base font-semibold text-ink-100">{{ page.title || '未命名草稿' }}</h2>
+              <p v-if="page.module" class="mt-1 wrap-anywhere text-xs text-ink-400">
+                <span class="mr-1.5 font-semibold text-accent-600 dark:text-accent-400">模块</span>{{ page.module }}
+              </p>
+            </div>
             <Badge class="shrink-0">{{ wikiStatusLabels[page.status] }}</Badge>
           </div>
-          <p class="break-words text-xs text-ink-400">
-            {{ page.module || '模块待补充' }} ·
-            {{ page.fixed_version ? `修复版本 ${page.fixed_version}` : '修复版本待补充' }}
-          </p>
-          <p class="text-xs text-ink-300">
-            反馈 {{ page.feedback_count }} 条 · 疑似复发 {{ page.recurrence_count }} 条 ·
-            {{ new Date(page.updated_at).toLocaleDateString() }} 更新
-          </p>
-          <div class="mt-auto flex justify-end pt-1">
+          <div class="grid items-start gap-3 @min-[360px]:grid-cols-[minmax(0,1fr)_minmax(8rem,34%)]">
+            <div class="min-w-0 space-y-2.5">
+              <div>
+                <h3 class="text-xs font-semibold text-accent-600 dark:text-accent-400">问题现象</h3>
+                <p class="mt-0.5 line-clamp-2 wrap-anywhere text-sm leading-relaxed text-ink-400">{{ page.symptoms?.trim() || '待补充' }}</p>
+              </div>
+              <div>
+                <h3 class="text-xs font-semibold text-accent-600 dark:text-accent-400">影响范围</h3>
+                <p class="mt-0.5 line-clamp-2 wrap-anywhere text-sm leading-relaxed text-ink-400">{{ page.impact?.trim() || '待补充' }}</p>
+              </div>
+              <ul v-if="page.tags?.length" aria-label="标签" class="flex flex-wrap gap-1.5">
+                <li v-for="(label, index) in page.tags.slice(0, 4)" :key="index" class="min-w-0">
+                  <Badge class="wrap-anywhere">{{ label }}</Badge>
+                </li>
+              </ul>
+            </div>
+            <dl aria-label="修复与复发情况" class="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-ink-800 bg-ink-850 p-3 text-xs @min-[360px]:grid-cols-1">
+              <div class="flex min-w-0 flex-wrap justify-between gap-x-2 gap-y-0.5">
+                <dt class="font-semibold text-ink-100">修复版本</dt>
+                <dd class="wrap-anywhere font-medium text-accent-600 dark:text-accent-400">{{ page.fixed_version?.trim() || '待补充' }}</dd>
+              </div>
+              <div class="flex min-w-0 flex-wrap justify-between gap-x-2 gap-y-0.5">
+                <dt class="font-semibold text-ink-100">关联反馈</dt>
+                <dd class="tabular-nums text-ink-100">{{ page.feedback_count }} 条</dd>
+              </div>
+              <div class="flex min-w-0 flex-wrap justify-between gap-x-2 gap-y-0.5">
+                <dt class="font-semibold text-ink-100">疑似复发</dt>
+                <dd class="tabular-nums text-ink-100">{{ page.recurrence_count }} 条</dd>
+              </div>
+              <div class="flex min-w-0 flex-wrap justify-between gap-x-2 gap-y-0.5">
+                <dt class="font-semibold text-ink-100">最近更新</dt>
+                <dd class="tabular-nums text-ink-100">
+                  <time v-if="page.updated_at" :datetime="page.updated_at">{{ new Date(page.updated_at).toLocaleDateString() }}</time>
+                  <template v-else>—</template>
+                </dd>
+              </div>
+            </dl>
+          </div>
+          <div class="mt-auto flex justify-end border-t border-ink-800 pt-2.5">
             <Button
               v-if="page.status === 'draft'"
               size="sm"

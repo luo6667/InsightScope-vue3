@@ -17,7 +17,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
  * router.replace(...) 的 `{ scroll: false }` 由 router/index.ts 的 scrollBehavior
  * （to.path === from.path 时不滚动）统一处理。
  */
-export function useCurrentDataset({ keepHistory = false } = {}): {
+export function useCurrentDataset({ keepHistory = false, resetPage = false } = {}): {
   datasetId: ComputedRef<string>
   setDatasetId: (id: string) => void
 } {
@@ -65,6 +65,7 @@ export function useCurrentDataset({ keepHistory = false } = {}): {
     store.setDatasetId(id)
     if (id) query.dataset = id
     else delete query.dataset
+    if (resetPage) delete query.page
     await router.replace({ query, hash })
   }
 

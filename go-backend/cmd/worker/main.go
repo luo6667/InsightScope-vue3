@@ -72,7 +72,9 @@ func main() {
 	feedWorker := api.Server{DB: db, FeedRedis: redisClient, StatsRedis: redisClient, Events: publisher, Alerts: worker.Alerts}
 	mux.HandleFunc(tasks.FeedType, feedWorker.HandleFeed)
 	mux.HandleFunc(tasks.ImportType, feedWorker.HandleImport)
-	workflowWorker := api.Server{DB: db, AuthEnabled: true, Credentials: credentials}
+	workflowWorker := api.Server{DB: db, AuthEnabled: true, Credentials: credentials, Alerts: worker.Alerts,
+		WorkflowReferences: os.Getenv("WORKFLOW_CLASSIFICATION_REFERENCES") == "1",
+	}
 	mux.HandleFunc(tasks.WorkflowType, workflowWorker.HandleWorkflow)
 	mux.HandleFunc(tasks.WikiType, workflowWorker.HandleWiki)
 	if err := api.RecoverWorkflows(context.Background(), db, tasks.Client{Queue: queue, WorkflowInspector: asynq.NewInspectorFromRedisClient(redisClient)}); err != nil {

@@ -156,6 +156,22 @@ Scheduler 每分钟投递到期的抓取任务，并从 MySQL 补投 Redis 中�
 
 升级后需要先运行 `go run ./cmd/migrate` 应用 030、031 迁移，再重启 API、Worker、Scheduler（三者使用相同加密密钥）。可在 `go-backend` 执行 `.\stop.cmd` 后 `.\start.cmd`，启动脚本会先迁移。自动任务由 API、Worker 启动及 Scheduler 每分钟恢复；队列归档但数据库仍待执行的任务也会补投，重复 Worker 由 MySQL 连接锁互斥。
 
+### 批量归类参考资料测评
+
+自动任务可在原有批量归类请求中附上同一数据集的已发布 Wiki 和人工确认样例。每条评论最多引用一篇 Wiki 和一个样例，同批重复资料合并。情感分析和模型请求次数保持原有行为。完成对照后，在执行自动任务的 Worker 上设置 `WORKFLOW_CLASSIFICATION_REFERENCES=1` 可启用。
+
+归类质量支持按问题卡片核对全部关联反馈，人工答案可以作为后续归类参考。Wiki 详情展示关联反馈的已核对进度以及归类对照可用的不同原文数。AI 轮次重新抽样时保留已核对样本，其余名额重新随机抽取。
+
+页面可在「问题处理 → 归类评估」运行真实对照。它使用当前数据集和当前账号在浏览器保存的模型配置，最多抽 20 条人工已评估评论。需要查看、运行分析和处理问题权限。测评结果只在页面展示，已有评论归类、评估和报告不受影响。
+
+从 `go-backend` 目录运行下列命令前，在当前环境配置 `WORKFLOW_COMPARE_DSN`（可读取目标数据集的 MySQL 连接）、`WORKFLOW_COMPARE_DATASET_ID`、`WORKFLOW_COMPARE_BASE_URL`、`WORKFLOW_COMPARE_MODEL` 和 `WORKFLOW_COMPARE_API_KEY`。
+
+```sh
+go test ./internal/api -run '^TestWorkflowClassificationComparison$' -count=1 -v
+```
+
+对照从人工评估记录抽取最多 100 条评论作为共同测试集，并从参考样例排除它们及正文相同的样例。两组使用相同模型和批量大小，对比耗时、调用次数、模型返回的 Token 用量和人工标签命中率。对照只读数据，仍会产生模型 API 用量。
+
 Worker 已接入模型批量请求和单条兜底，按未分析评论恢复进度、事务写回成功结果，并在结束时清除加密凭据；暂停、取消、重置和数据集删除也会阻止旧 Worker 写回。同一分析任务由 Redis 持有者锁互斥，锁定期自动续租且仅持有者可释放，评论写回仍以数据库条件更新保证幂等。API 启动时会清理已结束任务的密文，并重新投递仍有密文的待处理或运行中任务，处理数据库提交后进程退出导致的漏投递。
 
 抓取由独立 Scheduler 定时投递到 Asynq 的 `feed` 队列，Worker 处理抓取；手动抓取同步返回结果。抓取使用 Redis 数据集锁防止多实例和手动抓取重叠，长批次会续租；`FEED_MAX_ITEMS` 默认 2000，`ALLOW_PRIVATE_FEED_URL=0` 可启用严格 URL 检查。抓取入库与 AI 分析写回后会按原规则计算负面率、敏感关键词、评论量告警和 Z-score 异常，并发布 `alert:new` 事件。评论重放使用独立的个人快照与模拟告警，不混入正式评论流或告警事件。

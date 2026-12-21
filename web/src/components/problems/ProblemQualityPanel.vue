@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import { listProblems } from '@/api/api'
@@ -9,13 +10,15 @@ import { Button, Card, Input, Select } from '@/components/ui'
 import { useDatasets } from '@/composables/useData'
 import { formatTime } from '@/lib/format'
 
+import ProblemClassificationComparison from './ProblemClassificationComparison.vue'
+import ProblemCardReview from './ProblemCardReview.vue'
+
 type Run = {
   id: string
-  source: 'assist' | 'automation'
+  source: 'assist' | 'automation' | 'automation_full'
   model: string
   temperature: number
   status: string
-  createdAt: string
 }
 type Prediction = {
   id: string
@@ -50,24 +53,17 @@ type Detail = {
   limit: number
 }
 const props = defineProps<{ datasetId: string }>()
+const route = useRoute()
 const datasetId = computed(() => props.datasetId)
 const { data: datasets } = useDatasets()
-const canLabel = computed(() => {
-  const permissions = datasets.value?.find((row) => row.id === datasetId.value)?.permissions ?? []
-  return permissions.includes('view') && permissions.includes('manage_problems')
-})
+const permissions = computed(() => datasets.value?.find(row => row.id === datasetId.value)?.permissions ?? [])
+const canLabel = computed(() => permissions.value.includes('view') && permissions.value.includes('manage_problems'))
+const canCompare = computed(() => canLabel.value && permissions.value.includes('run_analysis'))
 const runId = ref('')
 const page = ref(1)
 const busy = ref(false)
 const choices = ref<Record<string, string>>({})
 const titles = ref<Record<string, string>>({})
-const states: Record<string, string> = {
-  running: '进行中',
-  completed: '已结束',
-  partial: '部分完成',
-  failed: '任务失败',
-  stopped: '已停止',
-}
 const {
   data: listing,
   error: listError,
@@ -122,6 +118,15 @@ const { data: cards } = useQuery({
 const problemTypes = computed(
   () => cards.value?.filter((row) => row.kind === 'problem' && !row.mergedInto) ?? [],
 )
+const selectedReviewCard = ref('')
+const reviewCardId = computed(() =>
+  problemTypes.value.some(card => card.id === selectedReviewCard.value) ? selectedReviewCard.value : '',
+)
+watch(
+  [datasetId, () => route.query.reviewCard],
+  ([, card]) => { selectedReviewCard.value = typeof card === 'string' ? card : '' },
+  { immediate: true },
+)
 watch(
   [datasetId, runId, page],
   () => {
@@ -154,7 +159,7 @@ async function sample() {
     if (current !== path.value) return
     page.value = 1
     await refreshDetail()
-    toast.success('本轮核对样本已抽取，最多 150 条')
+    toast.success('已更新本轮核对样本，保留已核对记录')
   } catch (cause) {
     toast.error(cause instanceof Error ? cause.message : '抽样失败')
   } finally {
@@ -191,40 +196,54 @@ async function save(item: Prediction) {
 
 <template>
   <section aria-labelledby="quality-heading" class="mt-6 space-y-5">
-    <div>
-      <h2 id="quality-heading" class="text-lg font-semibold text-ink-100">归类质量评估</h2>
-      <p class="mt-1 text-sm text-ink-400">核对 AI 原始判断，查看本轮已核对样本的准确率。</p>
+    <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div class="min-w-0">
+        <h2 id="quality-heading" class="text-lg font-semibold text-ink-100">归类质量评估</h2>
+        <p class="mt-1 text-sm text-ink-400">核对 AI 原始判断，查看本轮已核对样本的准确率。</p>
+      </div>
+      <div v-if="datasetId" class="flex min-w-0 flex-wrap items-end gap-3 lg:w-[min(62%,42rem)]">
+        <label class="block min-w-0 max-w-48 flex-1 text-sm">
+          按问题卡片核对
+          <Select v-model="selectedReviewCard" aria-label="选择待核对的问题卡片" class="mt-1 w-full">
+            <option value="">选择问题卡片</option>
+            <option v-for="card in problemTypes" :key="card.id" :value="card.id">{{ card.title }}</option>
+          </Select>
+        </label>
+        <label class="block min-w-0 flex-[2] text-sm">
+          AI 评估轮次
+          <Select v-model="runId" class="mt-1 w-full" :disabled="busy || listingLoading">
+            <option v-if="!runs.length" value="">暂无可评估轮次</option>
+            <option v-for="run in runs" :key="run.id" :value="run.id">
+              #{{ run.id }} · {{ run.source === 'assist' ? 'AI 整理' : run.source === 'automation_full' ? '全量重新分析' : '一键自动分析' }} ·
+              {{ run.model }}
+            </option>
+          </Select>
+        </label>
+        <Button class="shrink-0" :disabled="busy || listingLoading" @click="refreshRuns()">刷新轮次</Button>
+      </div>
     </div>
     <template v-if="datasetId">
-      <Card class="p-5">
-        <div class="flex flex-wrap items-end gap-3">
-          <label class="min-w-0 flex-1 text-sm"
-            >AI 评估轮次<Select
-              v-model="runId"
-              aria-label="AI 评估轮次"
-              class="mt-2"
-              :disabled="busy || listingLoading"
-              ><option v-if="!runs.length" value="">暂无可评估轮次</option>
-              <option v-for="run in runs" :key="run.id" :value="run.id">
-                #{{ run.id }} · {{ run.source === 'automation' ? '一键自动分析' : 'AI 整理' }} ·
-                {{ run.model }} · {{ formatTime(run.createdAt) }} ·
-                {{ states[run.status] ?? run.status }}
-              </option></Select
-            ></label
-          >
-          <Button :disabled="busy || listingLoading" @click="refreshRuns()">刷新轮次</Button>
-        </div>
-        <p v-if="listError" role="alert" class="mt-3 text-sm text-red-500">
+      <ProblemCardReview
+        v-if="reviewCardId"
+        :key="datasetId + ':' + reviewCardId"
+        :dataset-id="datasetId"
+        :card-id="reviewCardId"
+        :cards="problemTypes"
+        :can-label="canLabel"
+      />
+      <div v-if="listError || (!listingLoading && !runs.length) || !canLabel" class="space-y-2 text-sm">
+        <p v-if="listError" role="alert" class="text-red-500">
           {{ listError.message }}
         </p>
-        <p v-else-if="!listingLoading && !runs.length" class="mt-3 text-sm text-ink-400">
+        <p v-else-if="!listingLoading && !runs.length" class="text-ink-400">
           暂无可评估的 AI 分类记录。请先运行一键自动分析或 AI
           整理；旧人工标注已清除，不倒算历史准确率。
         </p>
-        <p v-if="!canLabel" class="mt-3 text-sm text-ink-400">
+        <p v-if="!canLabel" class="text-ink-400">
           当前评论集仅可查看质检结果，抽样和标注需要“处理问题”权限。
         </p>
-      </Card>
+      </div>
+      <ProblemClassificationComparison v-if="canCompare" :dataset-id="datasetId" />
       <p v-if="error" role="alert" class="text-sm text-red-500">
         {{ error.message }}<Button class="ml-2" size="sm" @click="refreshDetail()">重试加载</Button>
       </p>
@@ -284,10 +303,10 @@ async function save(item: Prediction) {
             v-if="canLabel"
             :disabled="busy || detail.run.status === 'running' || detail.metrics.valid === 0"
             @click="sample"
-            >抽取本轮最多 150 条核对样本</Button
+            >{{ detail.metrics.sampled ? '重新随机抽样' : '抽取本轮最多 150 条核对样本' }}</Button
           >
           <p class="text-xs text-ink-400">
-            不足 150 条时全部列入，超过时随机抽取；再次抽样保留已核对样本，补齐未核对部分。
+            不足 150 条时全部列入。重新抽样时保留已核对样本，其余名额从未核对反馈中重新随机抽取。
           </p>
         </Card>
         <Card class="p-5">

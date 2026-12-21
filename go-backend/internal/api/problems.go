@@ -14,8 +14,6 @@ import (
 	"insightscope/go-backend/internal/data"
 )
 
-var errIgnoreReasonRequired = errors.New("忽略问题需要备注原因")
-
 func validLocalStatus(v string) bool {
 	return v == "pending" || v == "in_progress" || v == "resolved" || v == "ignored"
 }
@@ -274,13 +272,7 @@ func (s Server) updateProblem(c *gin.Context) {
 				card.DueAt = &utc
 			}
 		}
-		if body.Status == "ignored" && card.Status != "ignored" && note == "" {
-			return errIgnoreReasonRequired
-		}
 		if body.Status == "resolved" && card.Status != "resolved" {
-			if note == "" {
-				return errors.New("解决问题需要填写处理说明")
-			}
 			parsed, err := time.Parse(time.RFC3339, body.EffectiveAt)
 			if err != nil || parsed.After(time.Now().Add(time.Minute)) {
 				return errors.New("实际生效时间不合法")
@@ -334,10 +326,6 @@ func (s Server) updateProblem(c *gin.Context) {
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		c.JSON(404, gin.H{"error": "问题不存在"})
-		return
-	}
-	if errors.Is(err, errIgnoreReasonRequired) {
-		c.JSON(400, gin.H{"error": errIgnoreReasonRequired.Error()})
 		return
 	}
 	if err != nil && (strings.Contains(err.Error(), "不合法") || strings.Contains(err.Error(), "需要填写") || strings.Contains(err.Error(), "已停用")) {

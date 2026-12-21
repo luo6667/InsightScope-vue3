@@ -63,6 +63,13 @@ func (s Server) wikiPages(c *gin.Context) *gorm.DB {
 		Select("w.*, p.datasetId AS dataset_id")
 }
 
+func filterWikiDataset(query *gorm.DB, dataset string) *gorm.DB {
+	if dataset != "" {
+		return query.Where("p.datasetId = ?", dataset)
+	}
+	return query
+}
+
 // Limit counts, list rows, and linked summaries at the database layer.
 func (s Server) wikiVisible(c *gin.Context, query *gorm.DB, published bool) *gorm.DB {
 	if !s.AuthEnabled {
@@ -83,9 +90,25 @@ func (s Server) wikiVisible(c *gin.Context, query *gorm.DB, published bool) *gor
 	return query.Where("(w.status = ? OR "+manage+")", wiki.Published, user.ID, permProblems)
 }
 
+var wikiLikeEscapes = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+
+func wikiLikePattern(text string) string {
+	return "%" + wikiLikeEscapes.Replace(text) + "%"
+}
+
+func filterWikiTagAndModule(query *gorm.DB, tag, module string) *gorm.DB {
+	if tag = strings.TrimSpace(tag); tag != "" {
+		query = query.Where("JSON_SEARCH(w.tags, 'one', ?, '!') IS NOT NULL", wikiLikePattern(tag))
+	}
+	if module = strings.TrimSpace(module); module != "" {
+		query = query.Where("w.module LIKE ? ESCAPE '!'", wikiLikePattern(module))
+	}
+	return query
+}
+
 func (s Server) listWiki(c *gin.Context) {
 	status := c.DefaultQuery("status", wiki.Published)
-	if status != wiki.Published && status != wiki.Draft && status != wiki.Archived {
+	if status != "all" && status != wiki.Published && status != wiki.Draft && status != wiki.Archived {
 		c.JSON(400, gin.H{"error": "Wiki 状态不合法"})
 		return
 	}
@@ -94,28 +117,35 @@ func (s Server) listWiki(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "页码不合法"})
 		return
 	}
-	base := s.wikiVisible(c, s.wikiPages(c), status == wiki.Published).Where("w.status = ?", status)
+	pages := filterWikiDataset(s.wikiPages(c), c.Query("dataset")).Session(&gorm.Session{})
+	base := s.wikiVisible(c, pages, status == wiki.Published)
+	if status != "all" {
+		base = base.Where("w.status = ?", status)
+	}
 	if keyword := strings.TrimSpace(c.Query("keyword")); keyword != "" {
-		pattern := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(keyword) + "%"
-		base = base.Where("(w.title LIKE ? ESCAPE '!' OR w.symptoms LIKE ? ESCAPE '!' OR w.root_cause LIKE ? ESCAPE '!' OR w.workaround LIKE ? ESCAPE '!')", pattern, pattern, pattern, pattern)
+		pattern := wikiLikePattern(keyword)
+		base = base.Where(`(w.title LIKE @pattern ESCAPE '!' OR w.symptoms LIKE @pattern ESCAPE '!'
+			OR w.impact LIKE @pattern ESCAPE '!' OR w.root_cause LIKE @pattern ESCAPE '!'
+			OR w.workaround LIKE @pattern ESCAPE '!' OR w.resolution LIKE @pattern ESCAPE '!'
+			OR w.standard_reply LIKE @pattern ESCAPE '!' OR w.module LIKE @pattern ESCAPE '!'
+			OR w.introduced_version LIKE @pattern ESCAPE '!' OR w.fixed_version LIKE @pattern ESCAPE '!'
+			OR JSON_SEARCH(w.tags, 'one', @pattern, '!') IS NOT NULL)`, map[string]any{"pattern": pattern})
 	}
-	if tag := strings.TrimSpace(c.Query("tag")); tag != "" {
-		base = base.Where("JSON_CONTAINS(w.tags, JSON_QUOTE(?))", tag)
-	}
-	if module := strings.TrimSpace(c.Query("module")); module != "" {
-		base = base.Where("w.module = ?", module)
-	}
+	base = filterWikiTagAndModule(base, c.Query("tag"), c.Query("module"))
 	var total, drafts int64
 	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		wikiError(c, err)
 		return
 	}
-	if err := s.wikiVisible(c, s.wikiPages(c), false).Where("w.status = ?", wiki.Draft).Count(&drafts).Error; err != nil {
+	if err := s.wikiVisible(c, pages, false).Where("w.status = ?", wiki.Draft).Count(&drafts).Error; err != nil {
 		wikiError(c, err)
 		return
 	}
 	const pageSize = 20
 	rows := []data.WikiPage{}
+	if status == "all" {
+		base = base.Order("CASE w.status WHEN 'published' THEN 1 WHEN 'draft' THEN 2 ELSE 3 END")
+	}
 	if err := base.Order("w.updated_at DESC, w.id DESC").Limit(pageSize).Offset((pageNumber - 1) * pageSize).Find(&rows).Error; err != nil {
 		wikiError(c, err)
 		return
@@ -182,7 +212,12 @@ func (s Server) readWiki(c *gin.Context) {
 		wikiError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"page": page, "links": links, "timeline": timeline, "canManage": s.hasPermission(c, page.DatasetID, permProblems)})
+	reviewProgress, err := wikiCardReviewProgress(s.DB.WithContext(c), page.DatasetID, page.ProblemCardID)
+	if err != nil {
+		wikiError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"page": page, "links": links, "timeline": timeline, "reviewProgress": reviewProgress, "canManage": s.hasPermission(c, page.DatasetID, permProblems)})
 }
 
 func (s Server) managedWiki(c *gin.Context, id uint64) (data.WikiPage, bool) {
@@ -342,7 +377,18 @@ func (s Server) suggestWikiLinks(c *gin.Context) {
 		wikiError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"links": links})
+	pages := []struct {
+		ID    uint64 `json:"id,string"`
+		Title string `json:"title"`
+	}{}
+	if err := s.wikiVisible(c, s.wikiPages(c), true).
+		Where("p.datasetId = ? AND w.id <> ? AND w.status = ?", page.DatasetID, id, wiki.Published).
+		Where("NOT EXISTS (SELECT 1 FROM wiki_links l WHERE l.from_page_id = ? AND l.to_page_id = w.id)", id).
+		Select("w.id, w.title").Order("w.title ASC, w.id ASC").Scan(&pages).Error; err != nil {
+		wikiError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"links": links, "pages": pages})
 }
 
 func (s Server) addWikiLink(c *gin.Context) {
@@ -373,6 +419,10 @@ func (s Server) addWikiLink(c *gin.Context) {
 		input.LinkType == "same_module" && page.Module != "" && page.Module == target.Module
 	if !valid {
 		c.JSON(400, gin.H{"error": "关联类型不合法"})
+		return
+	}
+	if input.LinkType == "manual" && page.DatasetID != target.DatasetID {
+		c.JSON(400, gin.H{"error": "请选择当前数据集的 Wiki 页面"})
 		return
 	}
 	link := data.WikiLink{FromPageID: id, ToPageID: input.TargetID, LinkType: input.LinkType}

@@ -58,12 +58,14 @@ async function archive() {
       <PageHeader
         class="break-words"
         :title="data.page.title || '未命名草稿'"
-        :desc="
-          [data.page.module, data.page.fixed_version && `修复版本 ${data.page.fixed_version}`]
-            .filter(Boolean)
-            .join(' · ')
-        "
       >
+        <template v-if="data.page.module || data.page.fixed_version" #desc>
+          <template v-if="data.page.module">
+            <strong class="mr-1 font-semibold text-ink-100">模块</strong>{{ data.page.module }}
+          </template>
+          <span v-if="data.page.module && data.page.fixed_version"> · </span>
+          <span v-if="data.page.fixed_version">修复版本 {{ data.page.fixed_version }}</span>
+        </template>
         <template #extra
           ><Badge>{{ wikiStatusLabels[data.page.status] }}</Badge></template
         >
@@ -88,6 +90,16 @@ async function archive() {
                 <dt>反馈量</dt>
                 <dd>{{ data.page.feedback_count }} 条</dd>
               </div>
+              <template v-if="data.reviewProgress">
+                <div class="flex justify-between gap-2">
+                  <dt>关联反馈已核对</dt>
+                  <dd>{{ data.reviewProgress.reviewed }} / {{ data.reviewProgress.total }} 条</dd>
+                </div>
+                <div class="flex justify-between gap-2">
+                  <dt>可对照的不同原文</dt>
+                  <dd>{{ data.reviewProgress.distinct }} 条</dd>
+                </div>
+              </template>
               <div class="flex justify-between gap-2">
                 <dt>负面率峰值</dt>
                 <dd>
@@ -123,6 +135,9 @@ async function archive() {
               v-if="data.canManage"
               class="flex flex-wrap items-center gap-3"
             >
+              <Button size="sm"
+                :to="{ name: 'problems', query: { tab: 'quality', dataset: data.page.dataset_id, reviewCard: data.page.problem_card_id } }"
+                >核对关联反馈</Button>
               <Button size="sm"
                 v-if="data.page.status !== 'archived'"
                 :to="{ name: 'wiki-review', params: { id: data.page.id } }"

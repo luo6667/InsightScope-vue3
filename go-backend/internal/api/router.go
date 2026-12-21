@@ -31,6 +31,7 @@ type Server struct {
 	Credentials         analysis.Credentials
 	Queue               tasks.Enqueuer
 	WorkflowQueue       tasks.WorkflowEnqueuer
+	WorkflowReferences  bool
 	WikiQueue           tasks.WikiEnqueuer
 	WikiLocalEmbeddings bool
 	FeedQueue           tasks.FeedEnqueuer
@@ -127,6 +128,8 @@ func (s Server) Router() *gin.Engine {
 	api.GET("/datasets/:id/classification-labels", s.listClassificationLabels)
 	api.PATCH("/datasets/:id/classification-labels/:labelId", s.reviewClassificationLabel)
 	api.GET("/datasets/:id/classification-quality", s.classificationQuality)
+	api.POST("/datasets/:id/classification-comparison", s.compareWorkflowClassification)
+	api.GET("/datasets/:id/classification-comparison/wiki", s.listComparisonWiki)
 	api.GET("/datasets/:id/classification-runs", s.listEvaluationRuns)
 	api.POST("/datasets/:id/classification-runs", s.createAssistEvaluation)
 	api.GET("/datasets/:id/classification-runs/:runId", s.getEvaluation)
@@ -134,6 +137,8 @@ func (s Server) Router() *gin.Engine {
 	api.POST("/datasets/:id/classification-runs/:runId/sample", s.sampleEvaluation)
 	api.PATCH("/datasets/:id/classification-runs/:runId/predictions/:predictionId", s.reviewEvaluation)
 	api.GET("/datasets/:id/problems/:problemId", s.getProblem)
+	api.GET("/datasets/:id/problems/:problemId/reviews", s.listCardReviews)
+	api.PATCH("/datasets/:id/problems/:problemId/reviews/:commentId", s.saveCardReview)
 	api.GET("/datasets/:id/problems/:problemId/comparison", s.problemComparison)
 	api.PATCH("/datasets/:id/problems/:problemId", s.updateProblem)
 	api.DELETE("/datasets/:id/problems/:problemId", s.requireAdmin, s.deleteProblem)

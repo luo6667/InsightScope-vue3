@@ -146,8 +146,18 @@ func TestEvaluationSampleCapAndFrozenMergedVerdictMySQL(t *testing.T) {
 	if w := requestJSON(s, "PATCH", reviewPath, fmt.Sprintf(`{"kind":"problem","problemId":"%d"}`, cards[1].ID)); w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
+	var previouslyUnsampled []uint64
+	if err := db.Model(&data.EvaluationPrediction{}).Where("runId = ? AND status = 'valid' AND sampled = false", run.ID).
+		Pluck("id", &previouslyUnsampled).Error; err != nil {
+		t.Fatal(err)
+	}
 	if w := requestJSON(s, "POST", path+"/sample", "{}"); w.Code != 200 {
 		t.Fatal(w.Body.String())
+	}
+	var newSamples int64
+	if err := db.Model(&data.EvaluationPrediction{}).Where("id IN ? AND sampled = true", previouslyUnsampled).
+		Count(&newSamples).Error; err != nil || newSamples == 0 {
+		t.Fatalf("random redraw did not pick any previously unsampled rows: %d, %v", newSamples, err)
 	}
 	if w := requestJSON(s, "GET", path, ""); !strings.Contains(w.Body.String(), `"accuracy":1,`) || !strings.Contains(w.Body.String(), `"sampled":150`) {
 		t.Fatalf("re-review/resample: %s", w.Body.String())
@@ -172,6 +182,52 @@ func TestEvaluationSampleCapAndFrozenMergedVerdictMySQL(t *testing.T) {
 	db.First(&pred, pred.ID)
 	if pred.Status != "failed" || pred.RequestToken != "" {
 		t.Fatalf("lease not cleared: %+v", pred)
+	}
+}
+
+func TestCardReviewFeedsWikiWithoutMovingCommentsMySQL(t *testing.T) {
+	db := workflowTestDB(t)
+	s, dataset := workflowFixture(t, db)
+	card := data.ProblemCard{DatasetID: dataset, Title: "默认设置变更", Kind: "problem", Status: "resolved", Priority: "medium"}
+	if err := db.Create(&card).Error; err != nil {
+		t.Fatal(err)
+	}
+	comments := addWorkflowComments(t, db, dataset, "默认设置变了", "默认设置变了", "新默认值不适用", "未关联")
+	cardPath := fmt.Sprintf("/api/datasets/%s/problems/%d", dataset, card.ID)
+	for _, comment := range comments[:3] {
+		if w := requestJSON(s, "POST", cardPath+"/comments", fmt.Sprintf(`{"commentId":"%d"}`, comment.ID)); w.Code != 200 {
+			t.Fatalf("link test comment: %d %s", w.Code, w.Body.String())
+		}
+	}
+	path := cardPath + "/reviews"
+	if w := requestJSON(s, "GET", path, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"total":3`) {
+		t.Fatalf("list without an AI round: %d %s", w.Code, w.Body.String())
+	}
+	for _, comment := range comments[:3] {
+		body := fmt.Sprintf(`{"kind":"problem","problemId":"%d"}`, card.ID)
+		if w := requestJSON(s, "PATCH", fmt.Sprintf("%s/%d", path, comment.ID), body); w.Code != 200 {
+			t.Fatalf("save: %d %s", w.Code, w.Body.String())
+		}
+	}
+	if w := requestJSON(s, "PATCH", fmt.Sprintf("%s/%d", path, comments[3].ID), `{"kind":"praise"}`); w.Code != 404 {
+		t.Fatalf("unlinked comment: %d %s", w.Code, w.Body.String())
+	}
+	if w := requestJSON(s, "PATCH", fmt.Sprintf("%s/%d", path, comments[2].ID), `{"kind":"uncertain"}`); w.Code != 200 {
+		t.Fatalf("update: %d %s", w.Code, w.Body.String())
+	}
+	if w := requestJSON(s, "GET", path, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"goldKind":"uncertain"`) {
+		t.Fatalf("list saved answers: %d %s", w.Code, w.Body.String())
+	}
+	var link data.ProblemCommentLink
+	if err := db.Where("commentId = ?", comments[2].ID).Take(&link).Error; err != nil || link.ProblemID != card.ID {
+		t.Fatalf("comment moved by review: %+v %v", link, err)
+	}
+	progress, err := wikiCardReviewProgress(db, dataset, card.ID)
+	if err != nil || progress != (cardReviewProgress{Total: 3, Reviewed: 3, Distinct: 2}) {
+		t.Fatalf("review coverage: %+v %v", progress, err)
+	}
+	if w := requestJSON(s, "GET", "/api/datasets/"+dataset+"/classification-runs", ""); w.Code != 200 || strings.Contains(w.Body.String(), cardReviewSource) {
+		t.Fatalf("manual reviews exposed as AI runs: %d %s", w.Code, w.Body.String())
 	}
 }
 

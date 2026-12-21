@@ -138,7 +138,7 @@ async function fixture(page: Page, initial: 'pending' | 'resolved' = 'pending', 
       return send({ page: wiki })
     }
     if (path === '/api/wiki/pages/21/suggest-links')
-      return send({ links: links.length ? [] : [other] })
+      return send({ links: links.length ? [] : [other], pages: links.length ? [] : [{ id: '22', title: other.title }] })
     if (path === '/api/wiki/search') {
       expect(route.request().postDataJSON()).toMatchObject({
         query: '刚打开登录就退出',
@@ -169,11 +169,13 @@ async function fixture(page: Page, initial: 'pending' | 'resolved' = 'pending', 
       const status = url.searchParams.get('status') ?? 'published'
       const keyword = url.searchParams.get('keyword') ?? ''
       const tag = url.searchParams.get('tag') ?? ''
+      const module = url.searchParams.get('module') ?? ''
       const rows =
         wiki &&
-        wiki.status === status &&
-        wiki.title.includes(keyword) &&
-        (!tag || wiki.tags.includes(tag))
+        (status === 'all' || wiki.status === status) &&
+        [wiki.title, wiki.symptoms, wiki.standard_reply].some((text) => text.includes(keyword)) &&
+        (!tag || wiki.tags.some((text) => text.includes(tag))) &&
+        wiki.module.includes(module)
           ? [wiki]
           : []
       return send({
@@ -189,6 +191,7 @@ async function fixture(page: Page, initial: 'pending' | 'resolved' = 'pending', 
         page: wiki,
         links,
         canManage: true,
+        reviewProgress: { total: 4, reviewed: 3, distinct: 2 },
         timeline: [
           { id: '1', event_type: 'recurrence', note: '新增疑似复发反馈 +1', created_at: now },
         ],
@@ -238,6 +241,9 @@ test('semantic Wiki search and explicit recurrence confirmation on mobile', asyn
   await page.getByRole('button', { name: '语义搜索', exact: true }).click()
   await expect(page.getByRole('heading', { name: '语义搜索结果' })).toBeVisible()
   await page.getByRole('link', { name: `查看 Wiki：${title}`, exact: true }).click()
+  await expect(page.getByText('3 / 4 条', { exact: true })).toBeVisible()
+  await expect(page.getByText('可对照的不同原文', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '核对关联反馈' })).toHaveAttribute('href', /tab=quality&dataset=7&reviewCard=11/)
   await page.getByRole('button', { name: '匹配疑似复发' }).click()
   await expect(page.getByRole('button', { name: '确认复发关联' })).toBeVisible()
   await expect(page.getByText('复发关联', { exact: true })).toHaveCount(0)
@@ -251,7 +257,7 @@ async function closeProblem(page: Page) {
   await page.goto('/problems?dataset=7&problem=11')
   await page.getByRole('button', { name: '编辑', exact: true }).click()
   await page.getByRole('combobox', { name: '状态', exact: true }).selectOption('resolved')
-  await page.getByPlaceholder('记录处理依据或下一步动作；忽略时须说明原因').fill(note)
+  await page.getByPlaceholder('记录处理依据或下一步动作').fill(note)
   await page.getByRole('button', { name: '保存处理记录' }).click()
   await expect(page.getByRole('dialog', { name: '生成 Wiki 草稿？' })).toBeVisible()
 }
@@ -260,9 +266,28 @@ test('Wiki cards use a footer action and the empty state uses an outlined link',
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.addInitScript(() => localStorage.setItem('insight-theme', 'light'))
   await fixture(page)
+  const wikiListRequests: string[] = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/wiki/pages') wikiListRequests.push(url.searchParams.get('dataset') || '')
+  })
   await page.goto('/wiki')
+  const status = page.getByLabel('状态', { exact: true })
+  await expect(status).toHaveValue('all')
+  await expect(status.locator('option')).toHaveText(['全部', '已发布', '待审核', '已归档'])
+  const dataset = page.getByLabel('数据集', { exact: true })
+  await expect(dataset).toHaveValue('')
+  await expect(page.getByText('选择数据集以查看知识页', { exact: true })).toBeVisible()
+  expect(wikiListRequests).toEqual([])
+  const filtered = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.pathname === '/api/wiki/pages' && url.searchParams.get('dataset') === '7'
+  })
+  await dataset.selectOption('7')
+  await filtered
+  await expect(page.getByRole('link', { name: /^待审核/ })).toHaveAttribute('href', /dataset=7/)
   const emptyAction = page.getByRole('link', { name: '前往问题处理', exact: true })
-  await expect(emptyAction).toHaveAttribute('href', '/problems')
+  await expect(emptyAction).toHaveAttribute('href', '/problems?dataset=7')
   await expect(emptyAction).toHaveCSS('border-top-width', '1px')
   await expect(emptyAction).toHaveCSS('text-decoration-line', 'none')
   await page.screenshot({ path: testInfo.outputPath('wiki-empty-action.png') })
@@ -270,7 +295,8 @@ test('Wiki cards use a footer action and the empty state uses an outlined link',
   await closeProblem(page)
   await page.getByRole('button', { name: '生成草稿', exact: true }).click()
   await expect(page).toHaveURL(/\/wiki\/review\/21$/)
-  await page.goto('/wiki?status=draft')
+  await page.getByRole('link', { name: '返回待审核列表' }).click()
+  await expect(dataset).toHaveValue('7')
   const heading = page.getByRole('heading', { name: title, exact: true })
   const review = page.getByRole('link', { name: `审核 Wiki：${title}`, exact: true })
   await expect(page.getByRole('link', { name: title, exact: true })).toHaveCount(0)
@@ -298,6 +324,7 @@ for (const width of [1280, 390]) {
     await expect(page.getByLabel('症状', { exact: true })).toHaveValue('用户反馈进入登录页后闪退')
     await expect(page.getByLabel(/^根因/)).toHaveValue(note)
     await page.getByLabel('标题', { exact: true }).fill('登录异常处理指南')
+    await page.getByLabel('影响', { exact: true }).fill('用户无法继续登录。')
     await page.getByLabel('标准回复', { exact: true }).fill('建议重新登录后检查当前提示。')
     const preview = page.getByLabel('Wiki 实时预览')
     await expect(preview.getByText('建议重新登录后检查当前提示。', { exact: true })).toBeVisible()
@@ -313,17 +340,33 @@ for (const width of [1280, 390]) {
       'href',
       /problem=11/,
     )
-    await page.getByRole('button', { name: '添加关联', exact: true }).click()
+    if (width === 1280) {
+      await page.getByLabel('关联知识页', { exact: true }).selectOption('22')
+      await page.getByRole('button', { name: '关联所选 Wiki' }).click()
+    } else {
+      await page.getByRole('button', { name: '添加关联', exact: true }).click()
+    }
     const related = page.getByRole('link', { name: '登录状态循环失效', exact: true })
     await expect(related).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath(`wiki-detail-${width}.png`), fullPage: true })
     await related.click()
     await expect(page).toHaveURL(/\/wiki\/login-loop$/)
     await page.getByRole('link', { name: '返回知识 Wiki' }).click()
-    await page.getByLabel('搜索 Wiki').fill('处理指南')
-    await page.getByLabel('标签', { exact: true }).fill('闪退')
-    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    const searched = page.waitForRequest((request) => {
+      const url = new URL(request.url())
+      return url.pathname === '/api/wiki/pages' && url.searchParams.get('keyword') === '检查当前' &&
+        url.searchParams.get('tag') === '闪' && url.searchParams.get('module') === '录'
+    })
+    await page.getByLabel('搜索 Wiki').fill('检查当前')
+    await page.getByRole('textbox', { name: '标签', exact: true }).fill('闪')
+    await page.getByLabel('模块', { exact: true }).fill('录')
+    await searched
     await expect(page.getByRole('heading', { name: '登录异常处理指南', exact: true })).toBeVisible()
+    await expect(page.getByText('用户反馈进入登录页后闪退', { exact: true })).toBeVisible()
+    await expect(page.getByText('用户无法继续登录。', { exact: true })).toBeVisible()
+    await expect(page.getByRole('list', { name: '标签' }).getByText('闪退', { exact: true })).toBeVisible()
+    await expect(page.getByText('2.1.0', { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await expect(page.getByRole('link', { name: '查看 Wiki：登录异常处理指南', exact: true })).toBeVisible()
     const nav = page.getByRole('navigation', { name: width < 1024 ? '移动导航' : '主导航' })
     await expect(nav.getByRole('link', { name: '知识 Wiki' })).toBeVisible()

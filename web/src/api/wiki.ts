@@ -52,6 +52,7 @@ interface WikiTimelineEvent {
 
 export interface WikiDetail {
   page: WikiPage
+  reviewProgress?: { total: number; reviewed: number; distinct: number }
   links: WikiLink[]
   timeline: WikiTimelineEvent[]
   canManage: boolean
@@ -115,7 +116,10 @@ export const searchWikiSemantically = (
   tag: string,
   module: string,
   config?: WikiEmbeddingConfig,
-) => post<WikiSemanticResult>('/wiki/search', { query, tag, module, config })
+  dataset?: string,
+) => post<WikiSemanticResult>(dataset ? `/wiki/search?dataset=${encodeURIComponent(dataset)}` : '/wiki/search', {
+  query, tag, module, config,
+})
 export const matchWikiRecurrence = (id: string, config?: WikiEmbeddingConfig) =>
   post<WikiSemanticResult>('/wiki/pages/' + encodeURIComponent(id) + '/match-recurrence', {
     config,
@@ -147,7 +151,7 @@ export const archiveWiki = (id: string) =>
   post<{ page: WikiPage }>('/wiki/pages/' + encodeURIComponent(id) + '/archive')
 export const deleteWiki = (id: string) => del<void>('/wiki/pages/' + encodeURIComponent(id))
 export const suggestWikiLinks = (id: string) =>
-  get<{ links: WikiLink[] }>('/wiki/pages/' + encodeURIComponent(id) + '/suggest-links')
+  get<{ links: WikiLink[]; pages: { id: string; title: string }[] }>('/wiki/pages/' + encodeURIComponent(id) + '/suggest-links')
 export const addWikiLink = (id: string, link: Pick<WikiLink, 'to_page_id' | 'link_type'>) =>
   post('/wiki/pages/' + encodeURIComponent(id) + '/links', link)
 export const removeWikiLink = (id: string) => del('/wiki/links/' + encodeURIComponent(id))

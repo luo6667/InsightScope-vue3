@@ -20,6 +20,8 @@ import (
 var workflowActiveStatuses = []string{"pending", "running", "paused"}
 var errWorkflowConflict = errors.New("正在自动处理中，请查看自动任务")
 
+const fullWorkflowSource = "automation_full"
+
 // Store this warning with independent reports so later readers know the snapshot was incomplete.
 func (s Server) workflowReportNotice(db *gorm.DB, datasetID string) (string, error) {
 	if s.WorkflowQueue == nil {
@@ -179,6 +181,16 @@ func (s Server) createWorkflow(c *gin.Context) {
 	if !ok {
 		return
 	}
+	scope := c.Query("scope")
+	if scope != "" && scope != "all" {
+		c.JSON(400, gin.H{"error": "分析范围不合法"})
+		return
+	}
+	full := scope == "all"
+	source := "automation"
+	if full {
+		source = fullWorkflowSource
+	}
 	var job data.WorkflowJob
 	err := s.DB.WithContext(c).Transaction(func(tx *gorm.DB) error {
 		var dataset data.Dataset
@@ -203,20 +215,28 @@ func (s Server) createWorkflow(c *gin.Context) {
 		if err := tx.Create(&job).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec("INSERT INTO workflow_items (jobId, commentId, content, analysisStatus, status, kind, reason, errorMessage, updatedAt) SELECT ?, c.id, c.content, IF(c.analyzed, 'done', 'pending'), 'pending', '', '', '', UTC_TIMESTAMP(3) FROM comments c WHERE c.datasetId = ? AND NOT EXISTS (SELECT 1 FROM problem_comment_links l WHERE l.commentId = c.id)", job.ID, datasetID).Error; err != nil {
+		if err := tx.Exec(`
+			INSERT INTO workflow_items (jobId, commentId, content, analysisStatus, status, kind, reason, errorMessage, updatedAt)
+			SELECT ?, c.id, c.content, IF(NOT ? AND c.analyzed, 'done', 'pending'), 'pending', '', '', '', UTC_TIMESTAMP(3)
+			FROM comments c
+			WHERE c.datasetId = ? AND (? OR NOT EXISTS (SELECT 1 FROM problem_comment_links l WHERE l.commentId = c.id))
+		`, job.ID, full, datasetID, full).Error; err != nil {
 			return err
 		}
 		if err := tx.Model(&data.WorkflowItem{}).Where("jobId = ?", job.ID).Count(&count).Error; err != nil {
 			return err
 		}
 		if count == 0 {
+			if full {
+				return errors.New("数据集没有可分析的评论")
+			}
 			return errors.New("没有未归类评论，无需启动自动任务")
 		}
 		var evaluationItems []data.WorkflowItem
 		if err := tx.Where("jobId = ?", job.ID).Find(&evaluationItems).Error; err != nil {
 			return err
 		}
-		evaluation, err := createEvaluationRun(tx, datasetID, "automation", job.ActorID, &job.ID, cfg, evaluationItems)
+		evaluation, err := createEvaluationRun(tx, datasetID, source, job.ActorID, &job.ID, cfg, evaluationItems)
 		if err != nil {
 			return err
 		}
@@ -237,7 +257,7 @@ func (s Server) createWorkflow(c *gin.Context) {
 }
 
 func safeWorkflowCreateError(err error) string {
-	for _, message := range []string{errWorkflowConflict.Error(), "独立分析任务尚未结束，请先停止或完成它", "没有未归类评论，无需启动自动任务"} {
+	for _, message := range []string{errWorkflowConflict.Error(), "独立分析任务尚未结束，请先停止或完成它", "没有未归类评论，无需启动自动任务", "数据集没有可分析的评论"} {
 		if err.Error() == message {
 			return message
 		}
@@ -330,7 +350,9 @@ func (s Server) controlWorkflow(c *gin.Context) {
 				}
 			}
 			if evaluation.ID == 0 || evaluation.ConfigHash != evaluationHash(cfg) {
+				source := "automation"
 				if evaluation.ID != 0 {
+					source = evaluation.Source
 					if err := tx.Model(&evaluation).Update("status", job.Status).Error; err != nil {
 						return err
 					}
@@ -340,7 +362,7 @@ func (s Server) controlWorkflow(c *gin.Context) {
 					return err
 				}
 				var err error
-				evaluation, err = createEvaluationRun(tx, job.DatasetID, "automation", problemActor(c), &job.ID, cfg, items)
+				evaluation, err = createEvaluationRun(tx, job.DatasetID, source, problemActor(c), &job.ID, cfg, items)
 				if err != nil {
 					return err
 				}

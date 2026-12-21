@@ -34,7 +34,7 @@ func evaluationRun(c *gin.Context, db *gorm.DB, lock bool) (data.EvaluationRun, 
 	if err != nil || id == 0 {
 		return run, errEvaluationInput
 	}
-	query := db.WithContext(c).Where("id = ? AND datasetId = ?", id, c.Param("id"))
+	query := db.WithContext(c).Where("id = ? AND datasetId = ? AND source <> ?", id, c.Param("id"), cardReviewSource)
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
@@ -44,7 +44,7 @@ func evaluationRun(c *gin.Context, db *gorm.DB, lock bool) (data.EvaluationRun, 
 
 func (s Server) listEvaluationRuns(c *gin.Context) {
 	var runs []data.EvaluationRun
-	if err := s.DB.WithContext(c).Where("datasetId = ?", c.Param("id")).Order("id DESC").Find(&runs).Error; err != nil {
+	if err := s.DB.WithContext(c).Where("datasetId = ? AND source <> ?", c.Param("id"), cardReviewSource).Order("id DESC").Find(&runs).Error; err != nil {
 		evaluationError(c, err)
 		return
 	}
@@ -201,12 +201,20 @@ func (s Server) sampleEvaluation(c *gin.Context) {
 		if sampled > 150 {
 			return errEvaluationState
 		}
+		var previous int64
+		if err := tx.Model(&data.EvaluationPrediction{}).Where("runId = ? AND sampled = ?", run.ID, true).Count(&previous).Error; err != nil {
+			return err
+		}
 		if err := tx.Model(&data.EvaluationPrediction{}).Where("runId = ? AND reviewedAt IS NULL", run.ID).Update("sampled", false).Error; err != nil {
 			return err
 		}
 		var rows []data.EvaluationPrediction
 		if sampled < 150 {
-			if err := tx.Where("runId = ? AND status = ? AND reviewedAt IS NULL", run.ID, "valid").Order("sampleRank, id").Limit(150 - int(sampled)).Find(&rows).Error; err != nil {
+			order := "sampleRank, id"
+			if previous > 0 {
+				order = "RAND()"
+			}
+			if err := tx.Where("runId = ? AND status = ? AND reviewedAt IS NULL", run.ID, "valid").Order(order).Limit(150 - int(sampled)).Find(&rows).Error; err != nil {
 				return err
 			}
 			ids := make([]uint64, 0, len(rows))

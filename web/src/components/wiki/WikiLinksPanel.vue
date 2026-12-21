@@ -5,20 +5,19 @@ import { computed, ref, watch } from 'vue'
 import { queryKeys } from '@/api/queryKeys'
 import {
   addWikiLink,
-  getWikiBySlug,
   matchWikiRecurrence,
   removeWikiLink,
   suggestWikiLinks,
   type WikiLink,
   wikiLinkLabels,
 } from '@/api/wiki'
-import { Button, Card, Input } from '@/components/ui'
+import { Button, Card, Select } from '@/components/ui'
 import { useWikiEmbedding } from '@/composables/useWikiEmbedding'
 import { errMsg } from '@/lib/errors'
 
 const props = defineProps<{ pageId: string; links: WikiLink[]; editable: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
-const targetSlug = ref('')
+const targetId = ref('')
 const writing = ref(false)
 const actionError = ref('')
 const {
@@ -40,9 +39,12 @@ const recurrenceMatches = computed(() =>
 )
 watch(
   () => props.pageId,
-  () => recurrence.reset(),
+  () => {
+    targetId.value = ''
+    recurrence.reset()
+  },
 )
-const { data, refetch, error } = useQuery({
+const { data, refetch, error, isPending } = useQuery({
   queryKey: computed(() => queryKeys.wikiSuggestions(props.pageId)),
   queryFn: () => suggestWikiLinks(props.pageId),
   enabled: computed(() => props.editable),
@@ -64,12 +66,11 @@ async function change(action: () => Promise<unknown>) {
 }
 
 function addManual() {
-  const slug = targetSlug.value.trim()
-  if (!slug) return
+  const id = targetId.value
+  if (!data.value?.pages?.some(page => page.id === id)) return
   void change(async () => {
-    const { page } = await getWikiBySlug(slug)
-    await addWikiLink(props.pageId, { to_page_id: page.id, link_type: 'manual' })
-    targetSlug.value = ''
+    await addWikiLink(props.pageId, { to_page_id: id, link_type: 'manual' })
+    targetId.value = ''
   })
 }
 </script>
@@ -165,11 +166,14 @@ function addManual() {
       </div>
       <form class="space-y-2" @submit.prevent="addManual">
         <label class="block text-xs text-ink-400"
-          >手动关联的页面标识
-          <Input v-model="targetSlug" class="mt-1 w-full" placeholder="输入 /wiki/ 后的页面标识" />
+          >关联知识页
+          <Select v-model="targetId" aria-label="关联知识页" class="mt-1 w-full" :disabled="writing || isPending || !data?.pages?.length">
+            <option value="">{{ isPending ? '正在加载 Wiki…' : data?.pages?.length ? '选择当前数据集的 Wiki' : '暂无可关联的 Wiki' }}</option>
+            <option v-for="page in data?.pages" :key="page.id" :value="page.id">{{ page.title }}</option>
+          </Select>
         </label>
-        <Button type="submit" size="sm" variant="outline" :disabled="writing || !targetSlug.trim()"
-          >手动添加</Button
+        <Button type="submit" size="sm" variant="outline" :disabled="writing || !targetId"
+          >关联所选 Wiki</Button
         >
       </form>
       <p v-if="actionError || error" role="alert" class="text-sm text-red-400">

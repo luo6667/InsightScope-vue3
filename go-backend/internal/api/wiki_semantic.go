@@ -95,13 +95,8 @@ func (s Server) searchWikiSemantically(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "请输入 1 至 500 字的搜索内容"})
 		return
 	}
-	base := s.wikiSemanticPages(c)
-	if tag := strings.TrimSpace(input.Tag); tag != "" {
-		base = base.Where("JSON_CONTAINS(w.tags, JSON_QUOTE(?))", tag)
-	}
-	if module := strings.TrimSpace(input.Module); module != "" {
-		base = base.Where("w.module = ?", module)
-	}
+	base := filterWikiDataset(s.wikiSemanticPages(c), c.Query("dataset"))
+	base = filterWikiTagAndModule(base, input.Tag, input.Module)
 	threshold := 0.35
 	if s.WikiLocalEmbeddings {
 		threshold = 0.55

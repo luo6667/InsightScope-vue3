@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -154,6 +155,9 @@ func TestWikiLifecycleMySQL(t *testing.T) {
 	wikiRequest(t, s, "PUT", "/api/wiki/pages/"+first.ID, fields, 400, nil)
 	fields.RootCause = card.Note
 	fields.Title, fields.StandardReply = "启动闪退", "可重新登录后复查。"
+	fields.Impact, fields.Workaround, fields.Resolution = "会话被中断", "先清理缓存", "恢复离线状态"
+	fields.Module, fields.IntroducedVersion = "账号登录", "1.9.0"
+	fields.Tags = append(fields.Tags, "影响100%_!")
 	wikiRequest(t, s, "POST", "/api/wiki/pages/"+first.ID+"/preview", fields, 200, nil)
 	wikiRequest(t, s, "PUT", "/api/wiki/pages/"+first.ID, fields, 200, nil)
 	wikiRequest(t, s, "POST", "/api/wiki/pages/"+first.ID+"/publish", nil, 200, nil)
@@ -169,6 +173,19 @@ func TestWikiLifecycleMySQL(t *testing.T) {
 	if list.Total != 1 || len(list.Pages) != 1 || list.Pages[0].ID != detail.Page.ID {
 		t.Fatalf("incorrect keyword/tag filtering: %+v", list)
 	}
+	for _, term := range []string{"动闪", "后退出", "会话", "状态回退", "缓存", "离线", "登录后复查", "账号", "1.9", "2.1", "崩", "%_!"} {
+		query := url.Values{"keyword": {term}, "tag": {"崩"}, "module": {"账号"}}
+		wikiRequest(t, s, "GET", "/api/wiki/pages?"+query.Encode(), nil, 200, &list)
+		if list.Total != 1 || len(list.Pages) != 1 || list.Pages[0].ID != detail.Page.ID {
+			t.Fatalf("incorrect fuzzy Wiki match for %q: %+v", term, list)
+		}
+	}
+	for _, field := range []string{"keyword", "tag", "module"} {
+		wikiRequest(t, s, "GET", "/api/wiki/pages?"+url.Values{field: {"_!_"}}.Encode(), nil, 200, &list)
+		if list.Total != 0 || len(list.Pages) != 0 {
+			t.Fatalf("wildcards were not escaped for %s: %+v", field, list)
+		}
+	}
 
 	wikiRequest(t, s, "POST", "/api/wiki/generate", body(second, nil), 202, &other)
 	if other.Slug != first.Slug+"-2" {
@@ -177,8 +194,15 @@ func TestWikiLifecycleMySQL(t *testing.T) {
 	fields.Title, fields.RootCause = "另一个登录问题", second.Note
 	wikiRequest(t, s, "PUT", "/api/wiki/pages/"+other.ID, fields, 200, nil)
 	wikiRequest(t, s, "POST", "/api/wiki/pages/"+other.ID+"/publish", nil, 200, nil)
-	var suggested struct{ Links []data.WikiLink }
+	var suggested struct {
+		Links []data.WikiLink
+		Pages []struct{ ID, Title string }
+	}
 	wikiRequest(t, s, "GET", "/api/wiki/pages/"+first.ID+"/suggest-links", nil, 200, &suggested)
+	if len(suggested.Pages) != 0 {
+		t.Fatalf("selector included a page from another dataset: %+v", suggested.Pages)
+	}
+	wikiRequest(t, s, "POST", "/api/wiki/pages/"+first.ID+"/links", map[string]string{"to_page_id": other.ID, "link_type": "manual"}, 400, nil)
 	found := false
 	for _, row := range suggested.Links {
 		if fmt.Sprint(row.ToPageID) == other.ID && row.LinkType == "same_version" {
@@ -270,4 +294,17 @@ func TestWikiLifecycleMySQL(t *testing.T) {
 	fields = detail.Page.WikiFields
 	fields.Symptoms = "手动补充症状"
 	wikiRequest(t, s, "PUT", "/api/wiki/pages/"+failed.ID, fields, 200, nil)
+
+	wikiRequest(t, s, "GET", "/api/wiki/pages?status=all", nil, 200, &list)
+	if list.Total != 3 || len(list.Pages) != 3 ||
+		list.Pages[0].Status != wiki.Published || list.Pages[1].Status != wiki.Draft ||
+		list.Pages[2].Status != wiki.Archived {
+		t.Fatalf("unexpected all-status Wiki order: %+v", list)
+	}
+	if err := json.Unmarshal([]byte(requestAsViewer("GET", "/api/wiki/pages?status=all", 200)), &list); err != nil {
+		t.Fatal(err)
+	}
+	if list.Total != 0 || len(list.Pages) != 0 {
+		t.Fatalf("all-status listing disclosed restricted Wiki pages: %+v", list)
+	}
 }
